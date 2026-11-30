@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 
@@ -55,6 +55,8 @@ describe('firestore rules', () => {
       await assertFails(setDoc(doc(as('ed'), col, '2026-10'), { month: '2026-10', updatedBy: 'ad' }));
       await assertFails(setDoc(doc(as('vw'), col, '2026-09'), { month: '2026-09', updatedBy: 'vw' }));
       await assertSucceeds(getDoc(doc(as('vw'), col, '2026-11')));
+      await assertFails(deleteDoc(doc(as('vw'), col, '2026-11')));
+      await assertSucceeds(deleteDoc(doc(as('ed'), col, '2026-11')));
     }
   });
   it('editor cannot change settings or accounts; admin can', async () => {

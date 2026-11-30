@@ -39,6 +39,7 @@ export function fakeRepo(d: FakeData = {}) {
     saveOpsMonth: vi.fn(async () => {}),
     getOtdMonths: vi.fn(async (f: string, t: string) => inRange(d.otd, 'month', f, t)),
     saveOtdUpload: vi.fn(async (_m: OtdMonth, h: { month: string }[]) => h.map((x) => x.month)),
+    deleteOtdMonth: vi.fn(async () => {}),
     getMonthlySummaries: vi.fn(async (f: string, t: string) => inRange(d.summaries, 'month', f, t)),
     getAbsences: vi.fn(async (f: string, t: string) => inRange(d.absences, 'date', f, t)),
     saveAbsenceDay: vi.fn(async () => {}),
