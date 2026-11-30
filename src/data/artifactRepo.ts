@@ -197,6 +197,8 @@ export function makeArtifactRepo(db: ArtifactDb, uploadImage?: (f: Blob) => Prom
       }
       return added;
     },
+    /** Deletes one month's %OTD (the uploaded file's table and its monthly %OTD). */
+    deleteOtdMonth: (month: string) => db.doc(`otdMonthly/${month}`).delete(),
     getMonthlySummaries: (from: string, to: string) => between<MonthlySummary>('monthlySummary', from, to),
 
     saveLine: (l: Line) => db.doc(`lines/${l.id}`).set({ ...strip(l), ...stamp() }),

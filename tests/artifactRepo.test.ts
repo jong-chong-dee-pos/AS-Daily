@@ -141,6 +141,8 @@ describe('artifact repo', () => {
     await r.saveOtdUpload({ month: '2026-11', pct: 0.6, rows: [], source: 'upload' }, []);
     expect((await r.getOtdMonths('2026-11', '2026-11'))[0].pct).toBe(0.6);
     expect((await r.getOtdMonths('2026-10', '2026-10'))[0].pct).toBe(0.95);
+    await r.deleteOtdMonth('2026-11');
+    expect((await r.getOtdMonths('2026-01', '2026-12')).map((m) => m.month)).toEqual(['2026-09', '2026-10']);
   });
   it('stores monthly production figures one document per month', async () => {
     const { db, store } = memDb();

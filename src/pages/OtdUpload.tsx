@@ -7,6 +7,21 @@ import { fmtMonth, fmtNum } from '../ui/format';
 
 type Read = Awaited<ReturnType<typeof readOtdWorkbook>>;
 const pct = (v: number | null) => (v === null ? '–' : `${fmtNum(v * 100, 0)}%`);
+const two = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * When a month's file was uploaded: `uploadedAt`, or for uploads saved before that field
+ * existed, the document's last write (an ISO string, or a Firestore Timestamp).
+ */
+function uploadTime(m: OtdMonth & { updatedAt?: unknown }): Date | null {
+  const v = m.uploadedAt ?? m.updatedAt;
+  const d = typeof v === 'string' ? new Date(v)
+    : v && typeof (v as { toDate?: unknown }).toDate === 'function' ? (v as { toDate(): Date }).toDate() : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
+/** dd/mm/yyyy HH:mm in local time, e.g. 30/11/2026 09:05 น. */
+const fmtDateTime = (d: Date) =>
+  `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())} น.`;
 
 /**
  * Uploads the %OTD workbook: reads the "OTD FG81" sheet, shows what was found, and on
@@ -22,11 +37,28 @@ export function OtdUpload() {
   const [month, setMonth] = useState('');
   const [done, setDone] = useState('');
   const [existing, setExisting] = useState<OtdMonth | null>(null);
+  const [uploads, setUploads] = useState<OtdMonth[] | null>(null);
+  const [asking, setAsking] = useState('');
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!month) { setExisting(null); return; }
     repo.getOtdMonths(month, month).then(([m]) => setExisting(m ?? null)).catch(() => setExisting(null));
-  }, [repo, month, done]);
+  }, [repo, month, done, version]);
+  useEffect(() => {
+    repo.getOtdMonths('0000-00', '9999-99')
+      .then((ms) => setUploads(ms.filter((m) => m.source === 'upload').sort((a, b) => b.month.localeCompare(a.month))))
+      .catch(() => setUploads([]));
+  }, [repo, version]);
+
+  const remove = async (m: string) => {
+    setBusy(`กำลังลบ %OTD เดือน ${fmtMonth(m)}…`); setError(''); setDone('');
+    try {
+      await repo.deleteOtdMonth(m);
+      setDone(`ลบไฟล์และ %OTD เดือน ${fmtMonth(m)} แล้ว`);
+      setAsking(''); setVersion((v) => v + 1);
+    } catch { setError('ลบไม่สำเร็จ ลองอีกครั้ง'); } finally { setBusy(''); }
+  };
 
   const pick = (f: File | undefined) => {
     if (!f) return;
@@ -50,9 +82,9 @@ export function OtdUpload() {
     if (!rec) return;
     setBusy('กำลังบันทึก…'); setError('');
     try {
-      const added = await repo.saveOtdUpload(rec, history);
+      const added = await repo.saveOtdUpload({ ...rec, fileName: file, uploadedAt: new Date().toISOString() }, history);
       setDone(`บันทึก %OTD เดือน ${fmtMonth(month)} แล้ว${added.length ? ` และเติม %OTD รายเดือนย้อนหลัง ${added.length} เดือนที่ยังไม่มีข้อมูล` : ''}`);
-      setRead(null); setFile('');
+      setRead(null); setFile(''); setVersion((v) => v + 1);
     } catch { setError('บันทึกไม่สำเร็จ ลองอีกครั้ง'); } finally { setBusy(''); }
   };
 
@@ -88,6 +120,41 @@ export function OtdUpload() {
           )}
         </div>
       )}
+      <div className="otd-files">
+        <h3>ไฟล์ที่อัปโหลดแล้ว</h3>
+        {uploads === null ? <p className="hint">กำลังโหลด…</p>
+          : uploads.length === 0 ? <p className="hint">ยังไม่มีไฟล์ที่อัปโหลด</p>
+          : (
+            <div className="otd-scroll"><table className="otd-files-table">
+              <thead><tr><th>เดือนของข้อมูล</th><th>ชื่อไฟล์</th><th>วันที่อัปโหลด</th><th>%OTD</th><th><span className="sr-only">ลบ</span></th></tr></thead>
+              <tbody>
+                {uploads.map((u) => {
+                  const t = uploadTime(u);
+                  return (
+                    <tr key={u.month}>
+                      <td>{fmtMonth(u.month)}</td>
+                      <td className="otd-file-name">{u.fileName ?? <span className="hint">ไม่มีชื่อไฟล์ (อัปโหลดก่อนมีการเก็บชื่อ)</span>}</td>
+                      <td>{t ? fmtDateTime(t) : '–'}</td>
+                      <td className={`num otd-${otdBand(u.pct)}`}>{pct(u.pct)}</td>
+                      <td className="actions-cell">
+                        {asking === u.month ? (
+                          <span className="otd-confirm" role="group" aria-label={`ยืนยันการลบ ${fmtMonth(u.month)}`}>
+                            <span>ลบไฟล์นี้และ %OTD เดือนนี้ออกจากกราฟ?</span>
+                            <button type="button" className="danger confirm sm" disabled={!!busy} onClick={() => remove(u.month)}>ยืนยันลบ</button>
+                            <button type="button" className="secondary sm" onClick={() => setAsking('')}>ยกเลิก</button>
+                          </span>
+                        ) : (
+                          <button type="button" className="danger sm" disabled={!!busy} aria-label={`ลบไฟล์ %OTD เดือน ${fmtMonth(u.month)}`}
+                            onClick={() => { setAsking(u.month); setDone(''); }}>ลบ</button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table></div>
+          )}
+      </div>
     </div>
   );
 }

@@ -190,6 +190,10 @@ export interface OtdMonth {
   /** The sheet's "Update" date (YYYY-MM-DD). */
   updated?: string;
   source: 'upload' | 'history';
+  /** Name of the uploaded workbook (uploads saved before 2026-11-30 have none). */
+  fileName?: string;
+  /** When the file was uploaded (ISO date-time). */
+  uploadedAt?: string;
 }
 
 // ---------------- Part Warehouse ----------------
