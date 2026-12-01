@@ -115,6 +115,86 @@ describe('Settings users', () => {
   });
 });
 
+describe('Settings users: passwords (admin)', () => {
+  const setup = (pw: Record<string, string> = {}, repo = fakeRepo({})) => {
+    repo.listUsers = vi.fn(async () => [{ uid: 'v1', name: 'ผู้ดู', email: 'v@x.com', role: 'viewer' as const }]);
+    repo.listPasswords = vi.fn(async () => pw);
+    render(
+      <AuthContext.Provider value={{ user: { uid: 'a1', name: 'แอดมิน', email: 'a@x.com', role: 'admin' }, noRole: false, loading: false }}>
+        <RepoContext.Provider value={repo}><UsersSection /></RepoContext.Provider>
+      </AuthContext.Provider>,
+    );
+    return repo;
+  };
+  it('hides a recorded password until the admin presses show', async () => {
+    setup({ v1: 'Abc12345' });
+    const value = await screen.findByLabelText('รหัสผ่าน ผู้ดู');
+    await waitFor(() => expect(value).toHaveTextContent('••••••••'));
+    expect(screen.queryByText('Abc12345')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'แสดงรหัสผ่าน ผู้ดู' }));
+    expect(value).toHaveTextContent('Abc12345');
+    fireEvent.click(screen.getByRole('button', { name: 'ซ่อนรหัสผ่าน ผู้ดู' }));
+    expect(value).toHaveTextContent('••••••••');
+  });
+  it('sets a new password using the recorded one, and shows it once', async () => {
+    const repo = setup({ v1: 'old12345' });
+    fireEvent.click(await screen.findByRole('button', { name: 'ตั้งรหัสใหม่ ผู้ดู' }));
+    expect(screen.queryByLabelText('รหัสปัจจุบัน ผู้ดู')).toBeNull();
+    const next = screen.getByLabelText('รหัสใหม่ ผู้ดู') as HTMLInputElement;
+    expect(next.value).toMatch(/^[A-Za-z2-9]{8}$/); // suggested
+    fireEvent.change(next, { target: { value: 'new12345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึกรหัส' }));
+    await waitFor(() => expect(repo.setUserPassword).toHaveBeenCalledWith(expect.objectContaining({ uid: 'v1', email: 'v@x.com' }), 'old12345', 'new12345'));
+    expect(await screen.findByText(/ตั้งรหัสแล้ว: new12345/)).toBeInTheDocument();
+    expect(repo.listPasswords).toHaveBeenCalledTimes(2); // reloaded
+    expect(screen.getByRole('button', { name: /^บันทึก \(|^บันทึก$/ })).toBeDisabled(); // table itself unchanged
+  });
+  it('an account with no recorded password asks for its current password', async () => {
+    const repo = setup({});
+    expect(await screen.findByText('ยังไม่มีข้อมูล ให้ตั้งรหัสใหม่')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ตั้งรหัสใหม่ ผู้ดู' }));
+    fireEvent.change(screen.getByLabelText('รหัสใหม่ ผู้ดู'), { target: { value: 'new12345' } });
+    expect(screen.getByText('กรอกรหัสปัจจุบันของบัญชีนี้')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'บันทึกรหัส' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('รหัสปัจจุบัน ผู้ดู'), { target: { value: 'cur999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึกรหัส' }));
+    await waitFor(() => expect(repo.setUserPassword).toHaveBeenCalledWith(expect.objectContaining({ uid: 'v1' }), 'cur999', 'new12345'));
+  });
+  it('rejects a new password shorter than 6', async () => {
+    setup({ v1: 'old12345' });
+    fireEvent.click(await screen.findByRole('button', { name: 'ตั้งรหัสใหม่ ผู้ดู' }));
+    fireEvent.change(screen.getByLabelText('รหัสใหม่ ผู้ดู'), { target: { value: '123' } });
+    expect(screen.getByText('รหัสใหม่อย่างน้อย 6 ตัวอักษร')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'บันทึกรหัส' })).toBeDisabled();
+  });
+  it('a wrong current password shows a Thai message', async () => {
+    const repo = fakeRepo({});
+    repo.setUserPassword = vi.fn(async () => { throw Object.assign(new Error('x'), { code: 'auth/invalid-credential' }); });
+    setup({}, repo);
+    fireEvent.click(await screen.findByRole('button', { name: 'ตั้งรหัสใหม่ ผู้ดู' }));
+    fireEvent.change(screen.getByLabelText('รหัสปัจจุบัน ผู้ดู'), { target: { value: 'bad' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึกรหัส' }));
+    expect(await screen.findByText('รหัสปัจจุบันไม่ถูกต้อง')).toBeInTheDocument();
+  });
+  it('when the recorded password no longer works, asks for the current one', async () => {
+    const repo = fakeRepo({});
+    repo.setUserPassword = vi.fn(async () => { throw Object.assign(new Error('x'), { code: 'auth/wrong-password' }); });
+    setup({ v1: 'stale123' }, repo);
+    fireEvent.click(await screen.findByRole('button', { name: 'ตั้งรหัสใหม่ ผู้ดู' }));
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึกรหัส' }));
+    expect(await screen.findByText(/รหัสที่บันทึกไว้ไม่ตรงกับรหัสจริงแล้ว/)).toBeInTheDocument();
+    expect(screen.getByLabelText('รหัสปัจจุบัน ผู้ดู')).toBeInTheDocument();
+  });
+  it('can email the owner a reset link after confirming', async () => {
+    const repo = setup({});
+    fireEvent.click(await screen.findByRole('button', { name: 'ตั้งรหัสใหม่ ผู้ดู' }));
+    fireEvent.click(screen.getByRole('button', { name: /ส่งอีเมลให้เจ้าของบัญชีตั้งรหัสเอง/ }));
+    expect(repo.sendPasswordReset).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันส่ง' }));
+    await waitFor(() => expect(repo.sendPasswordReset).toHaveBeenCalledWith('v@x.com'));
+  });
+});
+
 describe('Settings import', () => {
   it('reads an exported file and imports its documents', async () => {
     const repo = fakeRepo({});

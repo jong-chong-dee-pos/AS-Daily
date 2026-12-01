@@ -3,7 +3,7 @@ import {
   type Firestore, type QueryConstraint,
 } from 'firebase/firestore';
 import { deleteApp, initializeApp, type FirebaseOptions } from 'firebase/app';
-import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth';
+import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth';
 import type { AppUser, Role } from '../types';
 import { makeArtifactRepo, type ArtifactDb, type ArtifactQuery, type BaseRepo } from './artifactRepo';
 
@@ -12,6 +12,15 @@ export type Repo = BaseRepo & {
   getImage?: (id: string) => Promise<string>;
   createUser?: (u: Omit<AppUser, 'uid'>, password: string) => Promise<string>;
   deleteUser?: (uid: string) => Promise<void>;
+  /** Emails the account a Firebase link where its owner sets a new password. */
+  sendPasswordReset?: (email: string) => Promise<void>;
+  /** Sign-in passwords the admin set in the app, by uid (admin-only collection userSecrets). */
+  listPasswords?: () => Promise<Record<string, string>>;
+  /**
+   * Gives an account a new sign-in password and records it for the admin. Works on the free
+   * plan: signs in as that account on a throwaway app instance with its current password.
+   */
+  setUserPassword?: (target: { uid: string; email: string }, current: string, next: string) => Promise<void>;
   importDocs?: (docs: { path: string; data: Record<string, unknown> }[], onProgress?: (done: number) => void) => Promise<void>;
 };
 
@@ -62,6 +71,17 @@ export function makeRepo(db: Firestore, uid: () => string, options?: FirebaseOpt
     return IMG_PREFIX + id;
   };
   const base = makeArtifactRepo(adapter, uploadImage);
+  // Admin-readable copy of each sign-in password the admin sets (rules: admins only).
+  const savePassword = (target: string, password: string) =>
+    setDoc(doc(db, 'userSecrets', target), { password, updatedBy: uid(), updatedAt: serverTimestamp() });
+  /** Runs `fn` on a second app instance so the admin's own session is untouched. */
+  const onTmpApp = async <T,>(fn: (auth: ReturnType<typeof getAuth>) => Promise<T>): Promise<T> => {
+    if (!options) throw new Error('no firebase options');
+    const tmp = initializeApp(options, `tmp-${Date.now()}`);
+    const emu = getAuth().emulatorConfig; // local testing: follow the main app onto the emulator
+    if (emu) connectAuthEmulator(getAuth(tmp), `${emu.protocol}://${emu.host}${emu.port ? `:${emu.port}` : ''}`, { disableWarnings: true });
+    try { return await fn(getAuth(tmp)); } finally { await signOut(getAuth(tmp)).catch(() => {}); await deleteApp(tmp); }
+  };
   const saveUser = (u: AppUser) => setDoc(doc(db, 'users', u.uid), {
     name: u.name, email: u.email, role: u.role, ...(u.areas ? { areas: u.areas } : {}), updatedBy: uid(), updatedAt: serverTimestamp(),
   });
@@ -71,22 +91,34 @@ export function makeRepo(db: Firestore, uid: () => string, options?: FirebaseOpt
     listUsers: async () => (await getDocs(collection(db, 'users'))).docs.map((d) => ({ ...(d.data() as Omit<AppUser, 'uid'>), uid: d.id })),
     saveUser,
     saveUserRole: (target: string, role: Role, name: string, email: string) => saveUser({ uid: target, role, name, email }),
-    deleteUser: (target: string) => deleteDoc(doc(db, 'users', target)),
+    async deleteUser(target: string) {
+      await deleteDoc(doc(db, 'users', target));
+      await deleteDoc(doc(db, 'userSecrets', target));
+    },
+    listPasswords: async () => Object.fromEntries((await getDocs(collection(db, 'userSecrets'))).docs
+      .map((d) => [d.id, String(d.data().password ?? '')] as const).filter(([, p]) => p)),
+    async setUserPassword(target, current, next) {
+      await onTmpApp(async (auth) => {
+        const cred = await signInWithEmailAndPassword(auth, target.email, current);
+        if (cred.user.uid !== target.uid) throw Object.assign(new Error('uid mismatch'), { code: 'app/uid-mismatch' });
+        if (next !== current) await updatePassword(cred.user, next);
+      });
+      await savePassword(target.uid, next);
+    },
+    async sendPasswordReset(email: string) {
+      const auth = getAuth();
+      auth.languageCode = 'th';
+      await sendPasswordResetEmail(auth, email);
+    },
     /**
      * Creates a sign-in account without signing the admin out: the account is made
      * on a throwaway second app instance, then the role document is written as the admin.
      */
     async createUser(u: Omit<AppUser, 'uid'>, password: string): Promise<string> {
-      if (!options) throw new Error('no firebase options');
-      const tmp = initializeApp(options, `create-${Date.now()}`);
-      try {
-        const cred = await createUserWithEmailAndPassword(getAuth(tmp), u.email, password);
-        await signOut(getAuth(tmp));
-        await saveUser({ ...u, uid: cred.user.uid });
-        return cred.user.uid;
-      } finally {
-        await deleteApp(tmp);
-      }
+      const newUid = await onTmpApp(async (auth) => (await createUserWithEmailAndPassword(auth, u.email, password)).user.uid);
+      await saveUser({ ...u, uid: newUid });
+      await savePassword(newUid, password);
+      return newUid;
     },
     /** Copies documents exported from the Claude artifact ({path, data}[]) into Firestore. */
     async importDocs(docs: { path: string; data: Record<string, unknown> }[], onProgress?: (done: number) => void) {

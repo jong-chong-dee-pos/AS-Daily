@@ -583,3 +583,17 @@ a.button-link:hover { background: linear-gradient(90deg, #4a63e6, #5a4bd6); }
 /* A day's note under its date in the saved-plan table: one line, the full text on hover. */
 .pw-note-cell { display: block; max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8rem; color: #c76a12; }
 .pw-missing input.qty-short { color: var(--bad, #d64545); font-weight: 600; }
+
+/* Settings › users: password column (admins only) */
+.pw-cell { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 240px; max-width: 380px; }
+.pw-line { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; white-space: nowrap; }
+.pw-fields { display: flex; gap: 8px; align-items: flex-end; }
+.pw-fields button { white-space: nowrap; }
+.pw-value { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .95rem; letter-spacing: .04em; min-width: 92px; padding: 3px 8px; border-radius: 6px; background: var(--base); border: 1px solid var(--hair-strong); user-select: all; }
+.pw-form { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--base); border: 1px solid var(--hair-strong); }
+.pw-form label { display: flex; flex-direction: column; gap: 3px; font-size: .86rem; color: var(--ink-2, var(--ink)); }
+.pw-form input { width: 130px; text-align: left; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.pw-cell .error, .pw-cell .hint, .pw-ok { font-size: .82rem; line-height: 1.35; white-space: normal; }
+.pw-ok { color: var(--good-ink); font-weight: 600; }
+button.link-btn { background: none; border: none; padding: 0; color: var(--ink-3); font-size: .82rem; text-decoration: underline; cursor: pointer; text-align: left; white-space: normal; }
+.pw-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
