@@ -27,8 +27,8 @@ service cloud.firestore {
     match /costMonthly/{id} { allow read: if canView('assembly'); allow create, update: if canEdit('assembly') && stamped(); allow delete: if canEdit('assembly'); }
     match /opsMonthly/{id} { allow read: if canView('assembly'); allow create, update: if canEdit('assembly') && stamped(); allow delete: if canEdit('assembly'); }
     match /otdMonthly/{id} { allow read: if canView('assembly'); allow create, update: if canEdit('assembly') && stamped(); allow delete: if canEdit('assembly'); }
-    // Production Productivity: one document per month (prodMonth/YYYY-MM) with that month's jobs.
-    match /prodMonth/{id} { allow read: if canView('assembly'); allow create, update: if canEdit('assembly') && stamped(); allow delete: if canEdit('assembly'); }
+    // Production Productivity: the department's totals, one document per month (prodTotal/YYYY-MM).
+    match /prodTotal/{id} { allow read: if canView('assembly'); allow create, update: if canEdit('assembly') && stamped(); allow delete: if canEdit('assembly'); }
     match /images/{id} { allow read: if canView('assembly'); allow create, update: if canEdit('assembly') && stamped() && request.resource.data.data.size() < 900000; allow delete: if canEdit('assembly'); }
 
     // Assembly settings: read by anyone who sees Assembly, changed by admins only.

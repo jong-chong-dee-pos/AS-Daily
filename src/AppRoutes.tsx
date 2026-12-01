@@ -80,9 +80,9 @@ function EntryCostRoute() {
   return <EntryCost key={m ?? ''} initialMonth={m && /^\d{4}-\d{2}$/.test(m) ? m : undefined} />;
 }
 
-/** /assembly/entry/productivity?m=YYYY-MM opens that month. */
+/** /assembly/entry/productivity?y=YYYY opens that year. */
 function EntryProdRoute() {
   const [sp] = useSearchParams();
-  const m = sp.get('m');
-  return <EntryProd key={m ?? ''} initialMonth={m && /^\d{4}-\d{2}$/.test(m) ? m : undefined} />;
+  const y = sp.get('y');
+  return <EntryProd key={y ?? ''} initialYear={y && /^\d{4}$/.test(y) ? Number(y) : undefined} />;
 }
