@@ -145,7 +145,11 @@ describe('Settings users: passwords (admin)', () => {
     fireEvent.change(next, { target: { value: 'new12345' } });
     fireEvent.click(screen.getByRole('button', { name: 'บันทึกรหัส' }));
     await waitFor(() => expect(repo.setUserPassword).toHaveBeenCalledWith(expect.objectContaining({ uid: 'v1', email: 'v@x.com' }), 'old12345', 'new12345'));
-    expect(await screen.findByText(/ตั้งรหัสแล้ว: new12345/)).toBeInTheDocument();
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg).toHaveTextContent('ดำเนินการเสร็จแล้ว');
+    expect(dlg).toHaveTextContent('new12345');
+    fireEvent.click(screen.getByRole('button', { name: 'ตกลง' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(repo.listPasswords).toHaveBeenCalledTimes(2); // reloaded
     expect(screen.getByRole('button', { name: /^บันทึก \(|^บันทึก$/ })).toBeDisabled(); // table itself unchanged
   });
@@ -192,6 +196,51 @@ describe('Settings users: passwords (admin)', () => {
     expect(repo.sendPasswordReset).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'ยืนยันส่ง' }));
     await waitFor(() => expect(repo.sendPasswordReset).toHaveBeenCalledWith('v@x.com'));
+  });
+});
+
+describe('Settings users: save pop-up and delete', () => {
+  const asAdmin = (repo: ReturnType<typeof fakeRepo>) => render(
+    <AuthContext.Provider value={{ user: { uid: 'a1', name: 'แอดมิน', email: 'a@x.com', role: 'admin' }, noRole: false, loading: false }}>
+      <RepoContext.Provider value={repo}><UsersSection /></RepoContext.Provider>
+    </AuthContext.Provider>,
+  );
+  it('adding a user shows a "done" pop-up naming them', async () => {
+    const repo = fakeRepo({});
+    asAdmin(repo);
+    fireEvent.click(screen.getByRole('button', { name: '+ เพิ่มผู้ใช้' }));
+    fireEvent.change(screen.getByLabelText('ชื่อผู้ใช้'), { target: { value: 'สมชาย' } });
+    fireEvent.change(screen.getByLabelText('อีเมล'), { target: { value: 'som@x.com' } });
+    fireEvent.change(screen.getByLabelText('รหัสผ่านเริ่มต้น'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /^บันทึก/ }));
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg).toHaveTextContent('ดำเนินการเสร็จแล้ว');
+    expect(dlg).toHaveTextContent('เพิ่มผู้ใช้ สมชาย (som@x.com) แล้ว');
+  });
+  it('an email with a leftover sign-in account explains what to do, in the pop-up', async () => {
+    const repo = fakeRepo({});
+    repo.createUser = vi.fn(async () => { throw Object.assign(new Error('x'), { code: 'app/exists-other-password' }); });
+    asAdmin(repo);
+    fireEvent.click(screen.getByRole('button', { name: '+ เพิ่มผู้ใช้' }));
+    fireEvent.change(screen.getByLabelText('ชื่อผู้ใช้'), { target: { value: 'สมชาย' } });
+    fireEvent.change(screen.getByLabelText('อีเมล'), { target: { value: 'som@x.com' } });
+    fireEvent.change(screen.getByLabelText('รหัสผ่านเริ่มต้น'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /^บันทึก/ }));
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg).toHaveTextContent('ดำเนินการไม่สำเร็จ');
+    expect(dlg).toHaveTextContent('ยังมีบัญชีล็อกอินเก่าค้างอยู่');
+  });
+  it('deleting says when the sign-in account could not be removed', async () => {
+    const repo = fakeRepo({});
+    repo.listUsers = vi.fn(async () => [{ uid: 'a1', name: 'แอดมิน', email: 'a@x.com', role: 'admin' as const }, { uid: 'v1', name: 'ผู้ดู', email: 'v@x.com', role: 'viewer' as const }]);
+    repo.deleteUser = vi.fn(async () => false);
+    asAdmin(repo);
+    await screen.findByLabelText('สิทธิ์ Assembly ผู้ดู');
+    fireEvent.click(screen.getAllByRole('button', { name: 'ลบ' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: /^บันทึก/ }));
+    const dlg = await screen.findByRole('dialog');
+    expect(repo.deleteUser).toHaveBeenCalledWith('v1');
+    expect(dlg).toHaveTextContent('บัญชีล็อกอินของ v@x.com ยังอยู่ในระบบ');
   });
 });
 

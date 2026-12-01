@@ -6,6 +6,7 @@ import { DEFAULT_LOT_OUT_TARGET, DEFAULT_PER_TARGET } from '../calc/cost';
 import { DEFAULT_TARGET_LABELS, type AppUser, type AreaAccess, type AreaId, type Line, type MonthlySummary, type Setter, type Target, type TargetLabels, type Worker } from '../types';
 import { fmtMonth, MONTHS } from '../ui/format';
 import { CrudTable } from '../ui/CrudTable';
+import { DoneDialog, type DoneMessage } from '../ui/DoneDialog';
 import type { WorkerRef } from '../data/artifactRepo';
 import { parseNum } from './EntryDaily';
 
@@ -394,7 +395,7 @@ export function UsersSection() {
   useEffect(() => { void loadPasswords(); }, [loadPasswords]);
   return (
     <CrudTable<UserRow>
-      title="ผู้ใช้และสิทธิ์" rows={rows} getId={(u) => u.key} addLabel="เพิ่มผู้ใช้"
+      title="ผู้ใช้และสิทธิ์" popup rows={rows} getId={(u) => u.key} addLabel="เพิ่มผู้ใช้"
       newRow={() => ({ key: newId('u'), uid: '', name: '', email: '', role: 'viewer', password: '', admin: false, areas: { assembly: 'view', partWarehouse: 'none' } })}
       validate={(u, all) => {
         if (!u.name.trim() || !/^\S+@\S+\.\S+$/.test(u.email.trim())) return 'กรอกชื่อและอีเมลให้ถูกต้อง';
@@ -404,19 +405,36 @@ export function UsersSection() {
         return null;
       }}
       onSave={async (ups, deletedIds) => {
+        const created: string[] = [];
         for (const u of ups) {
           const v = { name: u.name.trim(), email: u.email.trim(), role: roleFor(u.admin, u.areas), areas: { ...u.areas } };
           if (isNew(u)) {
             if (!repo.createUser) throw new Error('สร้างบัญชีได้เฉพาะเว็บ Firebase');
-            try { await repo.createUser(v, u.password); } catch (e) {
+            try { await repo.createUser(v, u.password); created.push(`${v.name} (${v.email})`); } catch (e) {
               const code = (e as { code?: string }).code ?? '';
-              throw new Error(code.includes('email-already-in-use') ? `อีเมล ${v.email} มีบัญชีอยู่แล้ว` : code.includes('invalid-email') ? `อีเมล ${v.email} ไม่ถูกต้อง` : `สร้างบัญชี ${v.email} ไม่สำเร็จ`);
+              throw new Error(code.includes('exists-other-password')
+                ? `อีเมล ${v.email} ยังมีบัญชีล็อกอินเก่าค้างอยู่ (เช่น ผู้ใช้ที่ลบไปก่อนหน้านี้) ถ้ารู้รหัสเดิมให้ใส่รหัสเดิมแล้วกดบันทึกอีกครั้ง ระบบจะใช้บัญชีเดิมต่อ ถ้าไม่รู้ ให้ลบบัญชีนั้นที่ Firebase Console > Authentication > Users ก่อน แล้วเพิ่มใหม่`
+                : code.includes('invalid-email') ? `อีเมล ${v.email} ไม่ถูกต้อง`
+                : code.includes('weak-password') || code.includes('password-does-not-meet') ? `รหัสผ่านของ ${v.email} ไม่ผ่านเงื่อนไขความปลอดภัยของระบบ ลองรหัสที่ยาวขึ้นและมีทั้งตัวอักษรและตัวเลข`
+                : code.includes('admin-restricted') || code.includes('operation-not-allowed') ? `Firebase ไม่อนุญาตให้สร้างบัญชีจากแอป (ตั้งค่าใน Firebase Console > Authentication) [${code}]`
+                : code.includes('network') ? 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ลองอีกครั้ง'
+                : code.includes('permission-denied') ? `บันทึกข้อมูลผู้ใช้ ${v.email} ไม่ได้ (ไม่มีสิทธิ์) [${code}]`
+                : `สร้างบัญชี ${v.email} ไม่สำเร็จ${code ? ` [${code}]` : ''}`);
             }
           } else await repo.saveUser({ ...v, uid: u.uid });
         }
-        for (const id of deletedIds) if (id !== me?.uid) await repo.deleteUser?.(id);
+        const leftover: string[] = [];
+        for (const id of deletedIds) {
+          if (id === me?.uid) continue;
+          const gone = await repo.deleteUser?.(id);
+          if (gone === false) leftover.push(rows.find((r) => r.uid === id)?.email ?? id);
+        }
         await reload();
         await loadPasswords();
+        const edited = ups.length - created.length;
+        return [created.length ? `เพิ่มผู้ใช้ ${created.join(', ')} แล้ว` : '', edited ? `แก้ไข ${edited} คน` : '', deletedIds.length ? `ลบ ${deletedIds.length} คน` : '',
+          leftover.length ? `บัญชีล็อกอินของ ${leftover.join(', ')} ยังอยู่ในระบบ เพราะไม่มีรหัสผ่านที่บันทึกไว้ (ลบเองได้ที่ Firebase Console > Authentication > Users)` : '']
+          .filter(Boolean).join(' · ') || undefined;
       }}
       note="กำหนดสิทธิ์แยกแต่ละพื้นที่งาน: ไม่มีสิทธิ์ = มองไม่เห็นพื้นที่งานนั้น · ดูอย่างเดียว = ดูรายงานและ Export · ดูและกรอกข้อมูล = กรอกข้อมูลรายวันและรายเดือนได้ด้วย · ผู้ดูแลระบบ = ทำได้ทุกอย่างทุกพื้นที่งาน รวมถึงตั้งค่าและจัดการผู้ใช้ · ส่งอีเมลและรหัสผ่านเริ่มต้นให้แต่ละคนเอง · รหัสผ่านที่ตั้งในหน้านี้ดูได้เฉพาะผู้ดูแลระบบ กด “แสดง” เพื่อดู หรือ “ตั้งรหัสใหม่” เพื่อเปลี่ยน · บัญชีที่สร้างก่อนหน้านี้ระบบไม่รู้รหัส ต้องตั้งรหัสใหม่หนึ่งครั้ง · ลบ = เอาสิทธิ์เข้าดูออก"
       columns={[
@@ -470,7 +488,8 @@ export function PasswordCell({ user, stored, isMe, onChanged }: {
   const [show, setShow] = useState(false);
   const [form, setForm] = useState<null | { current: string; next: string }>(null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<DoneMessage | null>(null);
+  const closeMsg = useCallback(() => setMsg(null), []);
   const [mailStep, setMailStep] = useState<'idle' | 'confirm'>('idle');
   const [askCurrent, setAskCurrent] = useState(false);
   if (!repo.setUserPassword) return <span className="hint">ตั้งไว้แล้ว</span>;
@@ -482,7 +501,7 @@ export function PasswordCell({ user, stored, isMe, onChanged }: {
     setBusy(true); setMsg(null);
     try {
       await repo.setUserPassword!(user, known ? stored! : form.current, form.next);
-      setMsg({ ok: true, text: `ตั้งรหัสแล้ว: ${form.next} แจ้งรหัสนี้ให้ ${user.name || user.email}${isMe ? ' (ระบบอาจให้คุณล็อกอินใหม่)' : ''}` });
+      setMsg({ ok: true, text: <>ตั้งรหัสผ่านใหม่ของ {user.name || user.email} แล้ว<br /><code>{form.next}</code><br />แจ้งรหัสนี้ให้เจ้าของบัญชี{isMe ? ' (ระบบอาจให้คุณล็อกอินใหม่)' : ''}</> });
       setForm(null); setShow(false); setAskCurrent(false);
       await onChanged();
     } catch (e) {
@@ -538,7 +557,7 @@ export function PasswordCell({ user, stored, isMe, onChanged }: {
             : <button type="button" className="link-btn" disabled={busy} onClick={() => setMailStep('confirm')}>ไม่มีใครรู้รหัสปัจจุบัน? ส่งอีเมลให้เจ้าของบัญชีตั้งรหัสเอง</button>)}
         </div>
       )}
-      {msg && <span className={msg.ok ? 'pw-ok' : 'error'} role="status">{msg.text}</span>}
+      <DoneDialog msg={msg} onClose={closeMsg} />
     </div>
   );
 }

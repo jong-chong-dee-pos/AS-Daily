@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { DoneDialog, type DoneMessage } from './DoneDialog';
 
 export interface Column<T> {
   label: string;
@@ -23,13 +24,17 @@ interface Props<T> {
   toolbar?: ReactNode;
   note?: ReactNode;
   maxHeight?: number;
+  /** Also show the save result in a pop-up ("ดำเนินการเสร็จแล้ว" or the error). */
+  popup?: boolean;
 }
 
 /**
  * Editable table used by every settings list: tick rows to select, add, edit
  * in place, mark for deletion, then save or cancel all changes together.
  */
-export function CrudTable<T>({ title, rows, getId, columns, newRow, validate, onSave, addLabel = 'เพิ่ม', filter, toolbar, note, maxHeight = 520 }: Props<T>) {
+export function CrudTable<T>({ title, rows, getId, columns, newRow, validate, onSave, addLabel = 'เพิ่ม', filter, toolbar, note, maxHeight = 520, popup = false }: Props<T>) {
+  const [dialog, setDialog] = useState<DoneMessage | null>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
   const [items, setItems] = useState<T[]>(rows);
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [added, setAdded] = useState<Set<string>>(new Set());
@@ -74,9 +79,13 @@ export function CrudTable<T>({ title, rows, getId, columns, newRow, validate, on
     try {
       const ups = items.filter((r) => !deleted.has(getId(r)) && (dirty.has(getId(r)) || added.has(getId(r))));
       const msg = await onSave(ups, [...deleted]);
-      setStatus(msg || `บันทึกแล้ว (${ups.length} แก้ไข/เพิ่ม, ${deleted.size} ลบ)`);
+      const text = msg || `บันทึกแล้ว (${ups.length} แก้ไข/เพิ่ม, ${deleted.size} ลบ)`;
+      setStatus(text);
+      if (popup) setDialog({ ok: true, text });
     } catch (e) {
-      setStatus(e instanceof Error && /[\u0E00-\u0E7F]/.test(e.message) ? e.message : 'บันทึกไม่สำเร็จ ลองอีกครั้ง');
+      const text = e instanceof Error && /[\u0E00-\u0E7F]/.test(e.message) ? e.message : 'บันทึกไม่สำเร็จ ลองอีกครั้ง';
+      setStatus(text);
+      if (popup) setDialog({ ok: false, text });
     } finally { setBusy(false); }
   };
 
@@ -126,6 +135,7 @@ export function CrudTable<T>({ title, rows, getId, columns, newRow, validate, on
         <button type="button" className="secondary" disabled={!changes || busy} onClick={() => { reset(); setStatus('ยกเลิกการแก้ไขแล้ว'); }}>ยกเลิก</button>
         <span className="status" role="status">{status || (changes ? 'มีการแก้ไขที่ยังไม่ได้บันทึก' : '')}</span>
       </div>
+      <DoneDialog msg={dialog} onClose={closeDialog} />
     </div>
   );
 }
