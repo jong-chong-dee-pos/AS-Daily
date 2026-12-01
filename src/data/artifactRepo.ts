@@ -1,5 +1,6 @@
 import type { PwBaseline, PwMonth, PwPlanDay, PwTargets } from '../types';
 import { PW_DEFAULT_TARGETS } from '../calc/pw';
+import { DEFAULT_PROD_SETTINGS, type ProdRow, type ProdSettings } from '../calc/prod';
 import type { AppUser, Role, Absence, AbsenceDay, CostMonth, OpsMonth, OtdMonth, Line, LotEntry, MonthlySummary, PerEntry, Setter, Target, TargetLabels, Worker } from '../types';
 
 /** The subset of the Claude artifact `db` capability this app uses. */
@@ -206,6 +207,30 @@ export function makeArtifactRepo(db: ArtifactDb, uploadImage?: (f: Blob) => Prom
     saveTarget: (t: Target) => db.doc(`targets/${t.month}`).set({ ...t, ...stamp() }),
     saveUser: async (_u: AppUser) => {},
     saveUserRole: async (_t: string, _r: Role, _n: string, _e: string) => {},
+
+    // ---- Assembly › Production Productivity: one document per month (prodMonth/YYYY-MM) ----
+    /** The month's jobs in the order they were entered (the order decides each day's base head). */
+    async getProdMonth(month: string): Promise<ProdRow[]> {
+      return (await read<{ rows?: ProdRow[] }>(`prodMonth/${month}`)).rows ?? [];
+    },
+    /** Every job of the months from `from` to `to` (YYYY-MM), month by month. */
+    async getProdRows(from: string, to: string): Promise<ProdRow[]> {
+      const docs = await Promise.all(monthKeys(`${from}-01`, `${to}-01`).map((m) => read<{ rows?: ProdRow[] }>(`prodMonth/${m}`)));
+      return docs.flatMap((d) => d.rows ?? []);
+    },
+    /** Replaces one month's jobs; an empty list removes the month. */
+    saveProdMonth: (month: string, rows: ProdRow[]) =>
+      rows.length ? db.doc(`prodMonth/${month}`).set({ month, rows, ...stamp() }) : db.doc(`prodMonth/${month}`).delete(),
+    /** Months (YYYY-MM) of one year that have jobs. */
+    async prodMonthsOf(year: number): Promise<string[]> {
+      return (await between<{ month: string }>('prodMonth', `${year}-01`, `${year}-12`)).map((d) => d.month);
+    },
+    /** U-Lines, Fixed Base Head and working hours (Settings › Productivity); the workbook's values until saved. */
+    async getProdSettings(): Promise<ProdSettings> {
+      const d = await read<Partial<ProdSettings>>('settings/productivity');
+      return { lines: d.lines?.length ? d.lines : DEFAULT_PROD_SETTINGS.lines, hours: { ...DEFAULT_PROD_SETTINGS.hours, ...(d.hours ?? {}) } };
+    },
+    saveProdSettings: (s: ProdSettings) => db.doc('settings/productivity').set({ lines: s.lines, hours: s.hours, ...stamp() }),
 
     // ---- Part Warehouse: everything under areas/partWarehouse/, apart from Assembly ----
     getPwMonths: (from: string, to: string) => between<PwMonth>(`${PW}/monthly`, from, to),

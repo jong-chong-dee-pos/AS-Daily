@@ -9,16 +9,17 @@ import { CrudTable } from '../ui/CrudTable';
 import { DoneDialog, type DoneMessage } from '../ui/DoneDialog';
 import type { WorkerRef } from '../data/artifactRepo';
 import { parseNum } from './EntryDaily';
+import { ProdSettingsSection } from './ProdSettings';
 
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const numOrNull = (s: string) => { const n = parseNum(s); return n === null || Number.isNaN(n) ? null : n; };
 
-type Tab = 'lines' | 'setters' | 'workers' | 'targets' | 'summary' | 'users' | 'import';
+type Tab = 'lines' | 'setters' | 'workers' | 'targets' | 'summary' | 'prod' | 'users' | 'import';
 
 export function Settings({ manageUsers = true, initialTab }: { manageUsers?: boolean; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab ?? 'lines');
   const canImport = !!useRepo().importDocs;
-  const tabs: [Tab, string][] = [['lines', 'U-Line'], ['setters', 'Setter'], ['workers', 'พนักงาน'], ['targets', 'เป้าหมายรายเดือน'], ['summary', 'ข้อมูลสรุปย้อนหลัง'],
+  const tabs: [Tab, string][] = [['lines', 'U-Line'], ['setters', 'Setter'], ['workers', 'พนักงาน'], ['targets', 'เป้าหมายรายเดือน'], ['summary', 'ข้อมูลสรุปย้อนหลัง'], ['prod', 'Productivity'],
     ...(manageUsers ? [['users', 'ผู้ใช้และสิทธิ์'] as [Tab, string]] : []), ...(canImport ? [['import', 'นำเข้าข้อมูล'] as [Tab, string]] : [])];
   return (
     <section>
@@ -31,6 +32,7 @@ export function Settings({ manageUsers = true, initialTab }: { manageUsers?: boo
       {tab === 'workers' && <WorkersSection />}
       {tab === 'targets' && <TargetsSection />}
       {tab === 'summary' && <SummarySection />}
+      {tab === 'prod' && <ProdSettingsSection />}
       {tab === 'users' && <UsersSection />}
       {tab === 'import' && <ImportSection />}
     </section>
@@ -600,7 +602,7 @@ export function ImportSection() {
         <input type="file" accept="application/json,.json" aria-label="ไฟล์ข้อมูล" onChange={(e) => read(e.target.files?.[0])} /></label>
       {docs && (
         <p style={{ marginTop: 12 }}>พบ {docs.length} รายการ: {([['lines', 'U-Line'], ['workers', 'พนักงาน'], ['perMonth', '% PER (เดือน)'],
-          ['lotMonth', 'Lot out (เดือน)'], ['costMonthly', 'ต้นทุน (เดือน)'], ['opsMonthly', 'ยอดผลิตและต้นทุนการผลิต (เดือน)'], ['otdMonthly', '%OTD (เดือน)'],
+          ['lotMonth', 'Lot out (เดือน)'], ['costMonthly', 'ต้นทุน (เดือน)'], ['opsMonthly', 'ยอดผลิตและต้นทุนการผลิต (เดือน)'], ['otdMonthly', '%OTD (เดือน)'], ['prodMonth', 'Productivity (เดือน)'],
           ['targets', 'เป้า'], ['monthlySummary', 'สรุปย้อนหลัง'],
           ['areas/partWarehouse/monthly', 'Part Warehouse รายเดือน'], ['areas/partWarehouse/plan', 'Part Warehouse แผนประกอบ (เดือน)'],
           ['areas/partWarehouse/settings', 'Part Warehouse ข้อมูลปีก่อนและเป้า']] as const).filter(([c]) => count(c) > 0).map(([c, l]) => `${l} ${count(c)}`).join(', ')}</p>

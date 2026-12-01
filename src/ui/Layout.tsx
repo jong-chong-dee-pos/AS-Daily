@@ -4,7 +4,7 @@ import { RequireArea, atLeast, useAuth } from '../auth/context';
 import { ACCESS_TH, AREAS, accessOf, areaById, inArea } from '../areas';
 import type { AppUser, AreaAccess, AreaId } from '../types';
 
-type IconName = 'home' | 'per' | 'lot' | 'cost' | 'entry' | 'coin' | 'gear';
+type IconName = 'home' | 'per' | 'lot' | 'cost' | 'entry' | 'coin' | 'gear' | 'gauge' | 'table';
 const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   per: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
@@ -12,6 +12,8 @@ const PATHS: Record<IconName, string> = {
   cost: 'M3 17l6-6 4 4 8-8M15 7h6v6',
   entry: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   coin: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9.5c0-1.4 1.3-2 3-2s3 .7 3 2-1.3 1.8-3 2.2-3 .9-3 2.3 1.3 2 3 2 3-.6 3-2M12 6v1.5M12 16.5V18',
+  gauge: 'M4.5 17.5a8.5 8.5 0 1 1 15 0M12 13.5l4-5M12 13.5a1.4 1.4 0 1 0 .01 0',
+  table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1A2 2 0 1 1 7 4.3l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 };
 export function Icon({ name }: { name: IconName }) {
@@ -32,10 +34,12 @@ const ASSEMBLY: Group[] = [
     { to: '/report/per', label: '% PER', icon: 'per', min: 'view', keepPeriod: true },
     { to: '/report/lot', label: 'Lot out', icon: 'lot', min: 'view', keepPeriod: true },
     { to: '/report/cost', label: 'ต้นทุน', icon: 'cost', min: 'view', keepPeriod: true },
+    { to: '/report/productivity', label: 'Productivity', icon: 'gauge', min: 'view', keepPeriod: true },
   ] },
   { title: 'บันทึกข้อมูล', items: [
     { to: '/entry/daily', label: 'ข้อมูลรายวัน', icon: 'entry', min: 'edit' },
     { to: '/entry/cost', label: 'ข้อมูลรายเดือน', icon: 'coin', min: 'edit' },
+    { to: '/entry/productivity', label: 'ข้อมูล Productivity', icon: 'table', min: 'edit' },
   ] },
   { title: 'ระบบ', items: [{ to: '/settings', label: 'ตั้งค่า', icon: 'gear', min: 'admin' }] },
 ];
