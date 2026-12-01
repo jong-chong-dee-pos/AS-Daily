@@ -9,6 +9,8 @@ import { LotFgDetail } from './pages/LotFgDetail';
 import { ReportCost } from './pages/ReportCost';
 import { EntryDaily } from './pages/EntryDaily';
 import { EntryCost } from './pages/EntryCost';
+import { EntryProd } from './pages/EntryProd';
+import { ReportProd } from './pages/ReportProd';
 import { Settings } from './pages/Settings';
 import { PwDashboard } from './pages/pw/PwDashboard';
 import { PwEntryDaily } from './pages/pw/PwEntryDaily';
@@ -29,8 +31,10 @@ export function AppRoutes({ manageUsers = true }: { manageUsers?: boolean }) {
         <Route path="report/lot" element={<ReportLot />} />
         <Route path="report/lot/fg" element={<LotFgDetail />} />
         <Route path="report/cost" element={<ReportCost />} />
+        <Route path="report/productivity" element={<ReportProd />} />
         <Route path="entry/daily" element={<RequireArea area="assembly" min="edit"><EntryDailyRoute /></RequireArea>} />
         <Route path="entry/cost" element={<RequireArea area="assembly" min="edit"><EntryCostRoute /></RequireArea>} />
+        <Route path="entry/productivity" element={<RequireArea area="assembly" min="edit"><EntryProdRoute /></RequireArea>} />
         <Route path="settings" element={<RequireRole min="admin"><SettingsRoute manageUsers={manageUsers} /></RequireRole>} />
         <Route path="*" element={<p className="empty">ไม่พบหน้านี้</p>} />
       </Route>
@@ -74,4 +78,11 @@ function EntryCostRoute() {
   const [sp] = useSearchParams();
   const m = sp.get('m');
   return <EntryCost key={m ?? ''} initialMonth={m && /^\d{4}-\d{2}$/.test(m) ? m : undefined} />;
+}
+
+/** /assembly/entry/productivity?m=YYYY-MM opens that month. */
+function EntryProdRoute() {
+  const [sp] = useSearchParams();
+  const m = sp.get('m');
+  return <EntryProd key={m ?? ''} initialMonth={m && /^\d{4}-\d{2}$/.test(m) ? m : undefined} />;
 }

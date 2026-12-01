@@ -239,7 +239,7 @@ tfoot td.sticky-col { background: #f8f8fc; z-index: 3; }
 
 .actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .status { color: var(--ink-2); font-size: .84rem; }
-section > .actions.savebar { position: sticky; bottom: 16px; z-index: 6; padding: 10px 14px; border-radius: 12px; width: fit-content; max-width: 100%;
+section > .actions.savebar, .prod-settings > .actions.savebar { position: sticky; bottom: 16px; z-index: 6; padding: 10px 14px; border-radius: 12px; width: fit-content; max-width: 100%;
   background: var(--glass-strong); border: 1px solid var(--glass-edge); box-shadow: 0 14px 32px -14px rgba(52, 48, 140, .45);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 
@@ -609,3 +609,32 @@ button.link-btn { background: none; border: none; padding: 0; color: var(--ink-3
 .done-text { color: var(--ink-2); font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
 .done-text code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.05rem; padding: 2px 8px; border-radius: 6px; background: var(--base); color: var(--ink); user-select: all; }
 .done-dialog button { min-width: 120px; margin-top: 6px; }
+
+/* Production Productivity entry: a dense sheet-like table that fits a 1366 px screen. */
+.prod-hint { margin: -12px 0 12px; }
+.prod-entry { max-height: calc(100vh - 260px); }
+.prod-entry th, .prod-entry td { padding: 4px 3px; }
+.prod-entry th:first-child, .prod-entry td:first-child { padding-left: 10px; }
+.prod-entry td input { min-height: 30px; padding: 2px 6px; font-size: .86rem; }
+.prod-entry td input.txt { text-align: left; }
+.prod-entry tr.row-bad td { background: var(--bad-soft); }
+.prod-entry td.prod-result { font-size: .8rem; min-width: 112px; max-width: 150px; white-space: normal; line-height: 1.25; }
+.warn-ink { color: #9a6400; }
+button.xs { min-height: 26px; min-width: 26px; padding: 0 6px; font-size: .9rem; border-radius: 7px; }
+
+/* Production Productivity report */
+.cards.prod-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.prod-table { margin-bottom: 8px; }
+.prod-table th, .prod-table td { padding: 8px 10px; font-size: .86rem; }
+.prod-table td.lbl { white-space: nowrap; color: var(--ink-2); }
+.prod-table td.tot { background: #f8f8fc; }
+.prod-table tr.hl td { background: var(--violet-soft, #f1eefe); font-weight: 700; color: var(--ink); }
+.prod-table td.cur { box-shadow: inset 1px 0 0 #c9c1f7, inset -1px 0 0 #c9c1f7; }
+.prod-table th.line-name { background: var(--surface); position: static; vertical-align: top; font-size: .95rem; color: var(--ink); border-right: 1px solid var(--hair); }
+.prod-table tr.block-start > * { border-top: 2px solid var(--hair-strong); }
+.prod-mat-bar { box-shadow: none; margin-bottom: 12px; }
+@media (max-width: 860px) { .cards.prod-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.prod-hours { display: flex; flex-wrap: wrap; gap: 12px 18px; }
+.prod-hours label { display: flex; flex-direction: column; gap: 4px; font-size: .86rem; color: var(--ink-2); }
+.prod-hours input { width: 120px; }
