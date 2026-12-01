@@ -4,10 +4,11 @@ import { useNarrow } from './useNarrow';
 import type { ReportData } from '../data/useReportData';
 import { daysInMonth, monthsIn } from '../calc/period';
 import { mean } from '../calc/per';
-import { monthlyLot, monthlyPer, monthlySentFg, sumLot } from '../calc/monthly';
+import { monthlyLot, monthlyPer, monthlySentFg, sumLot, uncountedOnly } from '../calc/monthly';
 import { lotByWeek, lotPct, lotTotals } from '../calc/lotout';
 import { targetFor } from '../calc/cost';
-import type { AsmNoteKey, CostCategory, LotEntry, Target } from '../types';
+import { COST_CATEGORIES, type AsmNoteKey, type CostCategory, type LotEntry, type Target } from '../types';
+import { COST_LABEL } from './labels';
 import { buildCostRows } from '../pages/ReportCost';
 import { fmtNum, MONTHS } from './format';
 import { PAL } from './palette';
@@ -26,7 +27,7 @@ const monthNote = (d: ReportData, m: string, k: AsmNoteKey) => d.ops?.find((o) =
 export function perMonthSeries(d: ReportData, year: number): Point[] {
   const months = monthsIn({ kind: 'year', year });
   const per = monthlyPer(months, d.per, d.lines, d.summaries);
-  const pts: Point[] = months.map((m, i) => ({ name: short(m), per: per[i], target: targetFor(d.targets, m).perTarget, note: monthNote(d, m, 'per') }));
+  const pts: Point[] = months.map((m, i) => ({ name: short(m), per: per[i], target: targetFor(d.targets, m).perTarget, note: monthNote(d, m, 'per'), total: totalNote(d, m) }));
   const prevMonths = monthsIn({ kind: 'year', year: year - 1 });
   const prevAvg = d.prevYear.yearSummary?.per
     ?? mean(monthlyPer(prevMonths, [], d.lines, d.prevYear.summaries).filter((v): v is number => v !== null));
@@ -34,6 +35,12 @@ export function perMonthSeries(d: ReportData, year: number): Point[] {
   pts.push({ name: `AVG-${yy(year - 1)}`, per: prevAvg ?? null, target: null });
   pts.push({ name: `AVG-${yy(year - 2)}`, per: d.prev2Year?.per ?? null, target: null });
   return pts;
+}
+
+/** Why a month with daily entries has no bar: only lines not counted in the total have data. */
+function totalNote(d: ReportData, m: string): string | null {
+  const codes = uncountedOnly(m, d.per, d.lines);
+  return codes.length ? `ยังไม่มีค่ารวม: มีข้อมูลเฉพาะไลน์ที่ไม่นับเข้าค่ารวม (${codes.join(', ')}) ค่ารวมจะขึ้นเมื่อกรอกไลน์ที่ติ๊ก "นับเข้าค่ารวม"` : null;
 }
 
 /** Lot out FG % by month, then the year and the previous year (sheet "Lot out (Month)_26"). */
@@ -70,6 +77,23 @@ export function lotWeekSeries(lot: LotEntry[], month: string, targets: Target[])
 export function costSeries(d: ReportData, year: number, cat: CostCategory): Point[] {
   return buildCostRows(d, { kind: 'year', year }).filter((r) => r.cat === cat)
     .map((r) => ({ name: short(r.month), standard: r.standard, actual: r.actual, variance: r.variance, note: r.note.trim() || null }));
+}
+
+/**
+ * Process Cost: Standard, Actual and Variance of the four process costs added together. A month
+ * stays blank until all four have both figures, so a total is never partial.
+ */
+export function processCostSeries(d: ReportData, year: number): Point[] {
+  const rows = buildCostRows(d, { kind: 'year', year });
+  return monthsIn({ kind: 'year', year }).map((m) => {
+    const r = rows.filter((x) => x.month === m);
+    const done = r.length === COST_CATEGORIES.length && r.every((x) => x.standard !== null && x.actual !== null);
+    const sum = (k: 'standard' | 'actual') => (done ? r.reduce((a, x) => a + (x[k] as number), 0) : null);
+    const standard = sum('standard'), actual = sum('actual');
+    const pt: Point = { name: short(m), standard, actual, variance: standard === null || actual === null ? null : standard - actual };
+    for (const x of r) pt[`note_${x.cat}`] = x.note.trim() || null;
+    return pt;
+  });
 }
 
 /** Series colours, all taken from the one system palette (see palette.ts). */
@@ -127,8 +151,10 @@ const range = (vals: (number | null | string)[], digits: number) => {
   return lo === hi ? fmtNum(lo, digits) : `${fmtNum(lo, digits)}–${fmtNum(hi, digits)}`;
 };
 
-export function ExcelChart({ title, sub, data, bars, line, height = 300, unit = '', soft, judge, onPick, notes = [] }: {
+export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, unit = '', soft, judge, onPick, notes = [] }: {
   title: string; sub?: string; data: Point[]; bars: Series[]; line?: Series;
+  /** A short notice shown under the title, e.g. why a month has no bar. */
+  warn?: string;
   height?: number; unit?: string;
   /** Makes a column clickable; return false for columns that open nothing (a pointer shows only on the others). */
   onPick?: { can: (p: Point) => boolean; go: (p: Point) => void };
@@ -156,7 +182,7 @@ export function ExcelChart({ title, sub, data, bars, line, height = 300, unit = 
   return (
     <figure className="chart" style={canPick(hover) ? { cursor: 'pointer' } : undefined}>
       <figcaption>
-        <span className="chart-title">{title}{sub && <small>{sub}</small>}</span>
+        <span className="chart-title">{title}{sub && <small>{sub}</small>}{warn && <small className="chart-warn" role="note">{warn}</small>}</span>
         <span className="chart-legend">
           {legend.map((l) => <span key={l.name}><i className={l.line ? 'ln' : ''} style={l.line ? { borderTopColor: l.color } : { background: l.color }} />{l.name}</span>)}
           <NoteLegend show={noted.size > 0} />
@@ -209,8 +235,14 @@ const avg = (pts: Point[], k: string, digits: number, unit: string) => {
   return v === null ? undefined : `เฉลี่ย ${fmtNum(v, digits)}${unit}`;
 };
 
+/** Visible line under the title naming the months that have entries but no total yet. */
+export function perTotalWarning(d: ReportData, year: number): string | undefined {
+  const ms = monthsIn({ kind: 'year', year }).map((m) => [m, uncountedOnly(m, d.per, d.lines)] as const).filter(([, c]) => c.length);
+  return ms.length ? ms.map(([m, c]) => `${short(m)}: ยังไม่มีค่ารวม เพราะมีข้อมูลเฉพาะไลน์ที่ไม่นับเข้าค่ารวม (${c.join(', ')})`).join(' · ') : undefined;
+}
+
 export const PerMonthChart = ({ d, year, height }: { d: ReportData; year: number; height?: number }) => (
-  <ExcelChart title={`% PER รายเดือน ${year}`} data={perMonthSeries(d, year)} unit="%" height={height} soft={{ color: C.perSoft, from: 12 }} notes={[{ key: 'note' }]}
+  <ExcelChart title={`% PER รายเดือน ${year}`} warn={perTotalWarning(d, year)} data={perMonthSeries(d, year)} unit="%" height={height} soft={{ color: C.perSoft, from: 12 }} notes={[{ key: 'note' }, { key: 'total', label: 'ค่ารวม' }]}
     judge={(p) => (typeof p.per === 'number' && typeof p.target === 'number' ? p.per >= p.target : null)}
     bars={[{ key: 'per', name: '% PER', color: C.per, digits: 0 }]}
     line={{ key: 'target', name: d.labels?.per ?? 'เป้า', color: C.target, digits: 0 }} />
@@ -244,6 +276,16 @@ export const LotWeekChart = ({ lot, month, targets, label }: { lot: LotEntry[]; 
   <ExcelChart title={`Lot out FG % รายสัปดาห์ ${label}`} data={lotWeekSeries(lot, month, targets)} unit="%" judge={lotOk}
     bars={[{ key: 'pct', name: 'Lot out FG %', color: C.lotWeek, digits: 2 }]}
     line={{ key: 'target', name: 'เป้า ≤', color: C.targetLow, digits: 2 }} />
+);
+
+export const ProcessCostChart = ({ d, year, height = 340 }: { d: ReportData; year: number; height?: number }) => (
+  <ExcelChart title={`Process Cost ${year}`} sub="รวม Electric + Labor-OT + Labor-Sub + Consumed · ตัวเลขบนแท่งเป็นพันบาท (k) · เดือนที่กรอกไม่ครบ 4 หมวดจะเว้นว่าง"
+    data={processCostSeries(d, year)} height={height} notes={COST_CATEGORIES.map((c) => ({ key: `note_${c}`, label: COST_LABEL[c] }))}
+    bars={[
+      { key: 'standard', name: 'Standard', color: C.std, digits: 0 },
+      { key: 'actual', name: 'Actual', color: C.act, digits: 0 },
+      { key: 'variance', name: 'Variance', color: C.varUp, digits: 0 },
+    ]} />
 );
 
 export const CostChart = ({ d, year, cat, label, height = 340 }: { d: ReportData; year: number; cat: CostCategory; label: string; height?: number }) => (
