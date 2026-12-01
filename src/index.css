@@ -638,3 +638,9 @@ button.xs { min-height: 26px; min-width: 26px; padding: 0 6px; font-size: .9rem;
 .prod-hours { display: flex; flex-wrap: wrap; gap: 12px 18px; }
 .prod-hours label { display: flex; flex-direction: column; gap: 4px; font-size: .86rem; color: var(--ink-2); }
 .prod-hours input { width: 120px; }
+
+.daystrip button.bad { background: var(--bad-soft); color: var(--bad-ink); }
+.prod-day .panel-head h2 { font-size: 1.1rem; }
+.prod-day .prod-entry { max-height: none; box-shadow: none; }
+.prod-entry td select { max-width: 150px; min-height: 30px; padding: 2px 6px; font-size: .86rem; }
+.prod-entry td select.time { width: 84px; }
