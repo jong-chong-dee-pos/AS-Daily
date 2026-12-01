@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportData } from '../../src/data/useReportData';
-import { costSeries, lotChartMonth, lotDailySeries, lotMonthSeries, lotWeekSeries, perMonthSeries } from '../../src/ui/ExcelCharts';
+import { costSeries, lotChartMonth, lotDailySeries, lotMonthSeries, lotWeekSeries, perMonthSeries, perTotalWarning, processCostSeries } from '../../src/ui/ExcelCharts';
 import { L } from './fakeRepo';
 
 // Daily.xlsx 2026: monthly summaries Jan–Oct, Nov from daily rows.
@@ -54,5 +54,29 @@ describe('Excel-style chart series', () => {
     const c = costSeries(d, 2026, 'electric');
     expect(c[9]).toMatchObject({ name: 'Oct', standard: 26548.43, actual: 54594.25 });
     expect(c[9].variance as number).toBeCloseTo(-28045.82, 2);
+  });
+});
+
+describe('Process Cost and %PER total notes', () => {
+  const full = (v: number) => ({ electric: v, laborOT: v, laborSub: v, consumed: v });
+  it('sums the four costs, leaving a month blank until all four are in', () => {
+    const dd: ReportData = { ...d, cost: [
+      { month: '2026-09', standard: full(100), actual: full(120), note: { laborOT: 'OT มาก' } },
+      { month: '2026-10', standard: { ...full(100), consumed: null }, actual: full(90) },
+    ] };
+    const s = processCostSeries(dd, 2026);
+    expect(s).toHaveLength(12);
+    expect(s[8]).toMatchObject({ name: 'Sep', standard: 400, actual: 480, variance: -80, note_laborOT: 'OT มาก' });
+    expect(s[9]).toMatchObject({ name: 'Oct', standard: null, actual: null, variance: null });
+  });
+  it('explains a month whose entries are only on lines not counted in the total', () => {
+    const dd: ReportData = { ...d, lines: [L('a', 'S'), L('sl1', 'T', { includeInTotal: false, order: 1 })],
+      per: [...d.per, { date: '2026-12-01', lineId: 'sl1', workerIds: [], per: 100 }] };
+    const s = perMonthSeries(dd, 2026);
+    expect(s[11].per).toBeNull();
+    expect(String(s[11].total)).toContain('SL1');
+    expect(s[10].total).toBeNull();
+    expect(perTotalWarning(dd, 2026)).toContain('Dec');
+    expect(perTotalWarning(d, 2026)).toBeUndefined();
   });
 });

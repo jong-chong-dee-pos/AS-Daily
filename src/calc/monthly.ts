@@ -42,3 +42,15 @@ export function sumLot(ts: LotTotals[]): LotTotals {
   const fg = ts.reduce((a, t) => a + t.fg, 0);
   return { sent, patrol, fg, out: patrol + fg, pct: lotPct(fg, sent) };
 }
+
+/**
+ * Codes of the lines that have daily % PER in a month that still has no overall figure, because
+ * none of its lines with data is counted in the total ("นับเข้าค่ารวม"). Empty when the month has
+ * an overall figure or no daily entries at all.
+ */
+export function uncountedOnly(month: string, per: PerEntry[], lines: Line[]): string[] {
+  const e = per.filter((p) => p.date.startsWith(month));
+  if (!e.length || overallAverage(e, lines) !== null) return [];
+  const ids = new Set(e.map((p) => p.lineId));
+  return lines.filter((l) => ids.has(l.id)).sort((a, b) => a.order - b.order).map((l) => l.code);
+}

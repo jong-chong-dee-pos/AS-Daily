@@ -7,7 +7,7 @@ import { usePeriod } from '../ui/usePeriod';
 import { fmtBaht, fmtMonth, todayIso } from '../ui/format';
 import { COST_LABEL } from '../ui/labels';
 import { ExportButtons } from '../ui/ExportButtons';
-import { CostChart, yearOf } from '../ui/ExcelCharts';
+import { CostChart, ProcessCostChart, yearOf } from '../ui/ExcelCharts';
 import { periodName } from './ReportPer';
 import { CostMissing, missingCostMonths } from '../ui/CostMissing';
 
@@ -52,6 +52,8 @@ export function ReportCost() {
             const miss = missingCostMonths(data, period, todayIso());
             return <CostMissing months={miss} all={miss.length === months.filter((m) => m <= todayIso().slice(0, 7)).length} />;
           })()}
+          <h2 className="section-title">Process Cost <small>รวม 4 หมวด</small></h2>
+          {yd && <div className="charts single"><ProcessCostChart d={yd} year={year} /></div>}
           {COST_CATEGORIES.map((cat) => {
             const tot = costTotal(rows, cat);
             return (
