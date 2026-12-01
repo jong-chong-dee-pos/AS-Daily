@@ -3,7 +3,7 @@ import {
   type Firestore, type QueryConstraint,
 } from 'firebase/firestore';
 import { deleteApp, initializeApp, type FirebaseOptions } from 'firebase/app';
-import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth';
+import { connectAuthEmulator, createUserWithEmailAndPassword, deleteUser as deleteAuthUser, getAuth, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth';
 import type { AppUser, Role } from '../types';
 import { makeArtifactRepo, type ArtifactDb, type ArtifactQuery, type BaseRepo } from './artifactRepo';
 
@@ -11,7 +11,8 @@ import { makeArtifactRepo, type ArtifactDb, type ArtifactQuery, type BaseRepo } 
 export type Repo = BaseRepo & {
   getImage?: (id: string) => Promise<string>;
   createUser?: (u: Omit<AppUser, 'uid'>, password: string) => Promise<string>;
-  deleteUser?: (uid: string) => Promise<void>;
+  /** Removes the user; resolves true when the sign-in account itself was deleted too. */
+  deleteUser?: (uid: string) => Promise<boolean | void>;
   /** Emails the account a Firebase link where its owner sets a new password. */
   sendPasswordReset?: (email: string) => Promise<void>;
   /** Sign-in passwords the admin set in the app, by uid (admin-only collection userSecrets). */
@@ -91,9 +92,25 @@ export function makeRepo(db: Firestore, uid: () => string, options?: FirebaseOpt
     listUsers: async () => (await getDocs(collection(db, 'users'))).docs.map((d) => ({ ...(d.data() as Omit<AppUser, 'uid'>), uid: d.id })),
     saveUser,
     saveUserRole: (target: string, role: Role, name: string, email: string) => saveUser({ uid: target, role, name, email }),
+    /**
+     * Deletes the sign-in account too, so the same email can be added again. On the free plan
+     * only the account itself may delete it, so this signs in as it with the recorded password.
+     */
     async deleteUser(target: string) {
+      const email = String((await getDoc(doc(db, 'users', target))).data()?.email ?? '');
+      const password = String((await getDoc(doc(db, 'userSecrets', target))).data()?.password ?? '');
+      let authDeleted = false;
+      if (email && password) {
+        authDeleted = await onTmpApp(async (auth) => {
+          const cred = await signInWithEmailAndPassword(auth, email, password);
+          if (cred.user.uid !== target) return false;
+          await deleteAuthUser(cred.user);
+          return true;
+        }).catch(() => false);
+      }
       await deleteDoc(doc(db, 'users', target));
       await deleteDoc(doc(db, 'userSecrets', target));
+      return authDeleted;
     },
     listPasswords: async () => Object.fromEntries((await getDocs(collection(db, 'userSecrets'))).docs
       .map((d) => [d.id, String(d.data().password ?? '')] as const).filter(([, p]) => p)),
@@ -115,7 +132,20 @@ export function makeRepo(db: Firestore, uid: () => string, options?: FirebaseOpt
      * on a throwaway second app instance, then the role document is written as the admin.
      */
     async createUser(u: Omit<AppUser, 'uid'>, password: string): Promise<string> {
-      const newUid = await onTmpApp(async (auth) => (await createUserWithEmailAndPassword(auth, u.email, password)).user.uid);
+      // An email already added in Firebase Console (or left by an earlier failed try) is taken
+      // over when the admin types that account's password, instead of failing.
+      const newUid = await onTmpApp(async (auth) => {
+        try {
+          return (await createUserWithEmailAndPassword(auth, u.email, password)).user.uid;
+        } catch (e) {
+          if (!String((e as { code?: string }).code).includes('email-already-in-use')) throw e;
+          try {
+            return (await signInWithEmailAndPassword(auth, u.email, password)).user.uid;
+          } catch {
+            throw Object.assign(new Error('account exists, password differs'), { code: 'app/exists-other-password' });
+          }
+        }
+      });
       await saveUser({ ...u, uid: newUid });
       await savePassword(newUid, password);
       return newUid;
