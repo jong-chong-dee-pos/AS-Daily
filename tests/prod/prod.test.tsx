@@ -105,59 +105,70 @@ const wrap = (repo: Repo, ui: React.ReactNode, user: AppUser = admin) => render(
 const pasteInto = (el: HTMLElement, text: string) => fireEvent.paste(el, { clipboardData: { getData: () => text } });
 
 describe('Productivity data entry page', () => {
-  it('pastes a block from Excel, checks it, saves this month and sends other months to theirs', async () => {
+  it('pastes a block from Excel: each job lands on its own day, other months go to theirs', async () => {
     const { db, store } = memDb();
     const repo = makeArtifactRepo(db) as Repo;
     await repo.saveProdSettings({ lines: [{ name: 'L1', baseHead: 2 }, { name: 'L2', baseHead: 1 }], hours: DEFAULT_HOURS });
     wrap(repo, <EntryProd initialMonth="2026-03" />);
-    const first = await screen.findByLabelText('DATE แถว 1');
-    pasteInto(first, [
+    pasteInto(await screen.findByRole('button', { name: '+ เพิ่มงาน' }), [
       'DATE\tJOB No.\tMAT\tU-Line\tMan\tSTART\tFINISH\tPiece (Pcs)\tหมายเหตุ\tMAN OT',
       '2/3/69\t111\tM-1\tL1\t2\t8:00\t16:40\t1,000\t\t',
       '3/3/69\t112\tM-2\tL2\t1\t08:00\t19:00\t300\tด่วน\t1',
       '1/4/69\t113\tM-1\tL1\t1\t08:00\t12:00\t50\t\t',
       '',
     ].join('\r\n'));
-    expect(screen.getByLabelText('MAT แถว 2')).toHaveValue('M-2');
-    expect(screen.getByLabelText('หมายเหตุ แถว 2')).toHaveValue('ด่วน');
-    expect(screen.getByLabelText('DATE แถว 4')).toHaveValue(''); // one empty row left for the next job
-    expect(screen.getByText(/1 แถวเป็นของเดือนอื่น/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '02/03/2026' })).toBeInTheDocument(); // jumps to the first pasted day
+    expect(screen.getByLabelText('MAT งานที่ 1')).toHaveValue('M-1');
+    expect(screen.getByLabelText('U-Line งานที่ 1')).toHaveValue('L1');
+    expect(screen.getByLabelText('START งานที่ 1')).toHaveValue('08:00');
+    fireEvent.click(screen.getByTitle('03/03/2026'));
+    expect(screen.getByLabelText('หมายเหตุ งานที่ 1')).toHaveValue('ด่วน');
+    expect(screen.getByLabelText('MAN OT งานที่ 1')).toHaveValue('1');
+    expect(screen.getByText('งานของเดือนอื่น')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
-    await screen.findByText(/บันทึกแล้ว Mar 2026 2 งาน · เพิ่มเข้าเดือนอื่น: Apr 2026 1 แถว/);
+    await screen.findByText(/บันทึกแล้ว Mar 2026 2 งาน · เพิ่มเข้าเดือนอื่น: Apr 2026 1 งาน/);
     const mar = store.get('prodMonth/2026-03') as { rows: ProdRow[] };
     expect(mar.rows.map((r) => [r.date, r.line, r.pcs, r.regSec, r.otSec, r.manOt])).toEqual([
       ['2026-03-02', 'L1', 1000, 28_800, 0, null], ['2026-03-03', 'L2', 300, 28_800, 7200, 1]]);
     expect((store.get('prodMonth/2026-04') as { rows: ProdRow[] }).rows).toHaveLength(1);
   });
 
-  it('refuses to save while a row is wrong, and a job that is not edited keeps the seconds it was saved with', async () => {
+  it('a new job copies U-Line and Man, starts when the last one finished, and asks MAN OT only for OT', async () => {
     const { db, store } = memDb();
     const repo = makeArtifactRepo(db) as Repo;
-    await repo.saveProdSettings({ lines: [{ name: 'L1', baseHead: 1 }], hours: { ...DEFAULT_HOURS, amFrom: 450 } }); // hours changed after the job was saved
-    await repo.saveProdMonth('2026-03', [job({ jobNo: 'OLD' })]);
+    await repo.saveProdSettings({ lines: [{ name: 'L1', baseHead: 1 }, { name: 'L2', baseHead: 1 }], hours: { ...DEFAULT_HOURS, amFrom: 450 } }); // hours changed after the job was saved
+    await repo.saveProdMonth('2026-03', [job({ jobNo: 'OLD', date: '2026-03-02', man: '2', finish: '13:00' })]);
     wrap(repo, <EntryProd initialMonth="2026-03" />);
-    await screen.findByDisplayValue('OLD');
-    const row2 = screen.getByLabelText('DATE แถว 2');
-    fireEvent.change(row2, { target: { value: '04/03/2026' } });
-    fireEvent.change(screen.getByLabelText('U-Line แถว 2'), { target: { value: 'L1' } });
-    fireEvent.change(screen.getByLabelText('MAT แถว 2'), { target: { value: 'M-9' } });
-    fireEvent.change(screen.getByLabelText('Man แถว 2'), { target: { value: '1' } });
-    fireEvent.change(screen.getByLabelText('START แถว 2'), { target: { value: '07:30' } });
-    fireEvent.change(screen.getByLabelText('FINISH แถว 2'), { target: { value: '18:00' } });
-    fireEvent.change(screen.getByLabelText('Piece (Pcs) แถว 2'), { target: { value: '10' } });
+    expect(await screen.findByDisplayValue('OLD')).toBeInTheDocument(); // opens the last day with jobs
+    fireEvent.click(screen.getByRole('button', { name: '+ เพิ่มงาน' }));
+    expect(screen.getByLabelText('U-Line งานที่ 2')).toHaveValue('L1');
+    expect(screen.getByLabelText('Man งานที่ 2')).toHaveValue('2');
+    expect(screen.getByLabelText('START งานที่ 2')).toHaveValue('13:00');
+    expect(screen.queryByLabelText('MAN OT งานที่ 2')).toBeNull(); // no OT, no MAN OT field
+    fireEvent.change(screen.getByLabelText('MAT งานที่ 2'), { target: { value: 'M-9' } });
+    fireEvent.change(screen.getByLabelText('FINISH งานที่ 2'), { target: { value: '18:00' } });
+    expect(screen.getByLabelText('MAN OT งานที่ 2')).toHaveValue('2'); // starts equal to Man
     fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
-    expect(await screen.findByText('มี 1 แถวที่ต้องแก้ก่อนบันทึก (แถวสีแดง)')).toBeInTheDocument();
-    expect(screen.getByText('มี OT ต้องกรอก MAN OT')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('MAN OT แถว 2'), { target: { value: '1' } });
+    expect(await screen.findByText(/มี 1 งานที่ต้องแก้ก่อนบันทึก/)).toBeInTheDocument();
+    expect(screen.getByText('ไม่มีจำนวนชิ้น')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Piece (Pcs) งานที่ 2'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('MAN OT งานที่ 2'), { target: { value: '1' } });
+    // Another day: the first job starts at the start of the working day.
+    fireEvent.click(screen.getByTitle('05/03/2026'));
+    expect(screen.getByText('ยังไม่มีงาน')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '+ เพิ่มงาน' }));
+    expect(screen.getByLabelText('START งานที่ 1')).toHaveValue('07:30');
+    fireEvent.change(screen.getByLabelText('U-Line งานที่ 1'), { target: { value: 'L2' } });
+    fireEvent.change(screen.getByLabelText('Man งานที่ 1'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('MAT งานที่ 1'), { target: { value: 'M-5' } });
+    fireEvent.change(screen.getByLabelText('FINISH งานที่ 1'), { target: { value: '11:45' } });
+    fireEvent.change(screen.getByLabelText('Piece (Pcs) งานที่ 1'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
-    await screen.findByText(/บันทึกแล้ว Mar 2026 2 งาน/);
+    await screen.findByText(/บันทึกแล้ว Mar 2026 3 งาน/);
     const rows = (store.get('prodMonth/2026-03') as { rows: ProdRow[] }).rows;
-    expect(rows[0]).toMatchObject({ jobNo: 'OLD', regSec: 28_800 }); // saved under the old hours, untouched
-    expect(rows[1]).toMatchObject({ mat: 'M-9', regSec: (705 - 450 + 255) * 60, otSec: 3600 }); // new hours: from 07:30
-    fireEvent.click(screen.getByLabelText('ลบแถว 1'));
-    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
-    await screen.findByText(/บันทึกแล้ว Mar 2026 1 งาน/);
-    expect((store.get('prodMonth/2026-03') as { rows: ProdRow[] }).rows.map((r) => r.mat)).toEqual(['M-9']);
+    expect(rows[0]).toMatchObject({ jobNo: 'OLD', regSec: (705 - 480 + 35) * 60 }); // saved under the old hours, untouched
+    expect(rows[1]).toMatchObject({ mat: 'M-9', start: '13:00', manOt: 1, regSec: 220 * 60, otSec: 3600 });
+    expect(rows[2]).toMatchObject({ date: '2026-03-05', line: 'L2', start: '07:30', regSec: (705 - 450) * 60 });
   });
 });
 
