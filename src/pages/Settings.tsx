@@ -389,6 +389,9 @@ export function UsersSection() {
   const { rows, reload } = useList(useCallback(async () => (await repo.listUsers()).map((u): UserRow => (
     { ...u, key: u.uid, password: '', admin: u.role === 'admin', areas: rowAreas(u) })), [repo]));
   const isNew = (u: UserRow) => !u.uid;
+  const [passwords, setPasswords] = useState<Record<string, string>>({});
+  const loadPasswords = useCallback(async () => { setPasswords((await repo.listPasswords?.().catch(() => ({}))) ?? {}); }, [repo]);
+  useEffect(() => { void loadPasswords(); }, [loadPasswords]);
   return (
     <CrudTable<UserRow>
       title="ผู้ใช้และสิทธิ์" rows={rows} getId={(u) => u.key} addLabel="เพิ่มผู้ใช้"
@@ -413,16 +416,17 @@ export function UsersSection() {
         }
         for (const id of deletedIds) if (id !== me?.uid) await repo.deleteUser?.(id);
         await reload();
+        await loadPasswords();
       }}
-      note="กำหนดสิทธิ์แยกแต่ละพื้นที่งาน: ไม่มีสิทธิ์ = มองไม่เห็นพื้นที่งานนั้น · ดูอย่างเดียว = ดูรายงานและ Export · ดูและกรอกข้อมูล = กรอกข้อมูลรายวันและรายเดือนได้ด้วย · ผู้ดูแลระบบ = ทำได้ทุกอย่างทุกพื้นที่งาน รวมถึงตั้งค่าและจัดการผู้ใช้ · ส่งอีเมลและรหัสผ่านเริ่มต้นให้แต่ละคนเอง · ลบ = เอาสิทธิ์เข้าดูออก"
+      note="กำหนดสิทธิ์แยกแต่ละพื้นที่งาน: ไม่มีสิทธิ์ = มองไม่เห็นพื้นที่งานนั้น · ดูอย่างเดียว = ดูรายงานและ Export · ดูและกรอกข้อมูล = กรอกข้อมูลรายวันและรายเดือนได้ด้วย · ผู้ดูแลระบบ = ทำได้ทุกอย่างทุกพื้นที่งาน รวมถึงตั้งค่าและจัดการผู้ใช้ · ส่งอีเมลและรหัสผ่านเริ่มต้นให้แต่ละคนเอง · รหัสผ่านที่ตั้งในหน้านี้ดูได้เฉพาะผู้ดูแลระบบ กด “แสดง” เพื่อดู หรือ “ตั้งรหัสใหม่” เพื่อเปลี่ยน · บัญชีที่สร้างก่อนหน้านี้ระบบไม่รู้รหัส ต้องตั้งรหัสใหม่หนึ่งครั้ง · ลบ = เอาสิทธิ์เข้าดูออก"
       columns={[
         { label: 'ชื่อ', render: (u, set) => <input aria-label="ชื่อผู้ใช้" className="mid" value={u.name} onChange={(e) => set({ name: e.target.value })} /> },
         { label: 'อีเมล (ใช้ล็อกอิน)', render: (u, set) => isNew(u)
           ? <input aria-label="อีเมล" type="email" style={{ width: 220, textAlign: 'left' }} value={u.email} onChange={(e) => set({ email: e.target.value })} />
           : <span>{u.email}</span> },
-        { label: 'รหัสผ่านเริ่มต้น', render: (u, set) => isNew(u)
+        { label: 'รหัสผ่าน', render: (u, set) => isNew(u)
           ? <input aria-label="รหัสผ่านเริ่มต้น" className="mid" value={u.password} placeholder="อย่างน้อย 6 ตัว" onChange={(e) => set({ password: e.target.value })} />
-          : <span className="hint">ตั้งไว้แล้ว</span> },
+          : <PasswordCell user={u} stored={passwords[u.uid]} isMe={u.uid === me?.uid} onChanged={loadPasswords} /> },
         { label: 'ผู้ดูแลระบบ', render: (u, set) => (
           <label className="admin-check"><input type="checkbox" aria-label={`ผู้ดูแลระบบ ${u.name}`} checked={u.admin} onChange={(e) => set({ admin: e.target.checked })} /></label>
         ) },
@@ -435,6 +439,107 @@ export function UsersSection() {
           ) })),
       ]}
     />
+  );
+}
+
+const PW_CHARS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** An 8-character password without look-alike characters (0/O, 1/l/I). */
+function suggestPassword(): string {
+  const r = crypto.getRandomValues(new Uint32Array(8));
+  return Array.from(r, (n) => PW_CHARS[n % PW_CHARS.length]).join('');
+}
+const pwError = (e: unknown) => {
+  const code = (e as { code?: string }).code ?? '';
+  return code.includes('wrong-password') || code.includes('invalid-credential') || code.includes('invalid-login') ? 'รหัสปัจจุบันไม่ถูกต้อง'
+    : code.includes('user-not-found') ? 'ไม่พบบัญชีล็อกอินของอีเมลนี้'
+    : code.includes('too-many-requests') ? 'ลองหลายครั้งเกินไป รอสักครู่แล้วลองใหม่'
+    : code.includes('weak-password') ? 'รหัสใหม่อย่างน้อย 6 ตัวอักษร'
+    : code.includes('network') ? 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ลองอีกครั้ง' : 'ตั้งรหัสไม่สำเร็จ ลองอีกครั้ง';
+};
+
+/**
+ * The password column for an existing account (admins only): the password the admin set,
+ * hidden until "แสดง", and an inline form to set a new one. Accounts made before passwords
+ * were recorded need their current password once (the free Firebase plan cannot change
+ * another account's password otherwise); if nobody knows it, the owner can be emailed a link.
+ */
+export function PasswordCell({ user, stored, isMe, onChanged }: {
+  user: { uid: string; name: string; email: string }; stored?: string; isMe?: boolean; onChanged: () => Promise<void> | void;
+}) {
+  const repo = useRepo();
+  const [show, setShow] = useState(false);
+  const [form, setForm] = useState<null | { current: string; next: string }>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mailStep, setMailStep] = useState<'idle' | 'confirm'>('idle');
+  const [askCurrent, setAskCurrent] = useState(false);
+  if (!repo.setUserPassword) return <span className="hint">ตั้งไว้แล้ว</span>;
+  const known = stored !== undefined && !askCurrent;
+  const formErr = !form ? null : !known && !form.current ? 'กรอกรหัสปัจจุบันของบัญชีนี้'
+    : form.next.length < 6 ? 'รหัสใหม่อย่างน้อย 6 ตัวอักษร' : /\s/.test(form.next) ? 'รหัสใหม่ห้ามมีช่องว่าง' : null;
+  const save = async () => {
+    if (!form || formErr) return;
+    setBusy(true); setMsg(null);
+    try {
+      await repo.setUserPassword!(user, known ? stored! : form.current, form.next);
+      setMsg({ ok: true, text: `ตั้งรหัสแล้ว: ${form.next} แจ้งรหัสนี้ให้ ${user.name || user.email}${isMe ? ' (ระบบอาจให้คุณล็อกอินใหม่)' : ''}` });
+      setForm(null); setShow(false); setAskCurrent(false);
+      await onChanged();
+    } catch (e) {
+      const text = pwError(e);
+      setMsg({ ok: false, text: known && text === 'รหัสปัจจุบันไม่ถูกต้อง' ? 'รหัสที่บันทึกไว้ไม่ตรงกับรหัสจริงแล้ว ให้ถามรหัสปัจจุบันจากเจ้าของบัญชีแล้วตั้งใหม่' : text });
+      if (known && text === 'รหัสปัจจุบันไม่ถูกต้อง') setAskCurrent(true);
+    } finally { setBusy(false); }
+  };
+  const sendMail = async () => {
+    setMailStep('idle'); setBusy(true); setMsg(null);
+    try {
+      await repo.sendPasswordReset?.(user.email);
+      setMsg({ ok: true, text: `ส่งลิงก์ไปที่ ${user.email} แล้ว เมื่อเจ้าของบัญชีตั้งรหัสเสร็จ ให้ถามรหัสแล้วกด “ตั้งรหัสใหม่” เพื่อบันทึก` });
+    } catch (e) { setMsg({ ok: false, text: pwError(e).replace('ตั้งรหัส', 'ส่งลิงก์') }); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pw-cell">
+      {!form && (
+        <div className="pw-line">
+          {known
+            ? <>
+              <code className="pw-value" aria-label={`รหัสผ่าน ${user.name}`}>{show ? stored : '••••••••'}</code>
+              <button type="button" className="secondary sm" aria-label={`${show ? 'ซ่อน' : 'แสดง'}รหัสผ่าน ${user.name}`} onClick={() => setShow(!show)}>{show ? 'ซ่อน' : 'แสดง'}</button>
+            </>
+            : <span className="hint">ยังไม่มีข้อมูล ให้ตั้งรหัสใหม่</span>}
+          <button type="button" className="secondary sm" disabled={busy} aria-label={`ตั้งรหัสใหม่ ${user.name}`}
+            onClick={() => { setMsg(null); setForm({ current: '', next: suggestPassword() }); }}>ตั้งรหัสใหม่</button>
+        </div>
+      )}
+      {form && (
+        <div className="pw-form">
+          <div className="pw-fields">
+            {!known && (
+              <label>รหัสปัจจุบัน
+                <input aria-label={`รหัสปัจจุบัน ${user.name}`} value={form.current} autoComplete="off" placeholder="ถามจากเจ้าของบัญชี" onChange={(e) => setForm({ ...form, current: e.target.value })} />
+              </label>
+            )}
+            <label>รหัสใหม่
+              <input aria-label={`รหัสใหม่ ${user.name}`} value={form.next} autoComplete="off" onChange={(e) => setForm({ ...form, next: e.target.value })} />
+            </label>
+            <button type="button" className="secondary sm" onClick={() => setForm({ ...form, next: suggestPassword() })}>สุ่มใหม่</button>
+          </div>
+          {!known && <span className="hint">ถ้าไม่ต้องการเปลี่ยน แค่ให้ระบบจำไว้ ใส่รหัสเดิมในช่องรหัสใหม่</span>}
+          {formErr && <span className="error">{formErr}</span>}
+          <span className="pw-line">
+            <button type="button" className="sm" disabled={busy || !!formErr} onClick={save}>{busy ? 'กำลังบันทึก…' : 'บันทึกรหัส'}</button>
+            <button type="button" className="secondary sm" aria-label="ยกเลิกการตั้งรหัส" disabled={busy} onClick={() => { setForm(null); setMsg(null); setAskCurrent(false); }}>ยกเลิก</button>
+          </span>
+          {!known && repo.sendPasswordReset && (mailStep === 'confirm'
+            ? <span className="pw-confirm hint">ส่งอีเมลให้ {user.email} ตั้งรหัสเอง?
+              <button type="button" className="sm" onClick={sendMail}>ยืนยันส่ง</button>
+              <button type="button" className="secondary sm" aria-label="ยกเลิกการส่ง" onClick={() => setMailStep('idle')}>ยกเลิก</button></span>
+            : <button type="button" className="link-btn" disabled={busy} onClick={() => setMailStep('confirm')}>ไม่มีใครรู้รหัสปัจจุบัน? ส่งอีเมลให้เจ้าของบัญชีตั้งรหัสเอง</button>)}
+        </div>
+      )}
+      {msg && <span className={msg.ok ? 'pw-ok' : 'error'} role="status">{msg.text}</span>}
+    </div>
   );
 }
 
@@ -454,7 +559,7 @@ export function ImportSection() {
       const text = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = bad; r.readAsText(f); });
       const raw = JSON.parse(text);
       const list = (Array.isArray(raw) ? raw : []).filter((d): d is ExportDoc =>
-        d && typeof d.path === 'string' && IMPORTABLE.test(d.path) && d.data && typeof d.data === 'object' && !d.path.startsWith('users/'));
+        d && typeof d.path === 'string' && IMPORTABLE.test(d.path) && d.data && typeof d.data === 'object' && !d.path.startsWith('users/') && !d.path.startsWith('userSecrets/'));
       if (!list.length) { setStatus('ไฟล์นี้ไม่มีข้อมูลที่นำเข้าได้'); return; }
       setDocs(list);
     } catch { setStatus('อ่านไฟล์ไม่ได้ ต้องเป็นไฟล์ .json ที่ได้รับ'); }

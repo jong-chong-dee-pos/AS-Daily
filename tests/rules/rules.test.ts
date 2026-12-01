@@ -120,4 +120,14 @@ describe('firestore rules', () => {
       await assertFails(setDoc(doc(as('ae'), 'areas', 'partWarehouse', col, '2026-11'), { month: '2026-11', updatedBy: 'ae' }));
     }
   });
+  it('recorded passwords: only admins read or write them, not even the account owner', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'userSecrets', 'vw'), { password: 'x' }); });
+    await assertSucceeds(getDoc(doc(as('ad'), 'userSecrets', 'vw')));
+    await assertSucceeds(setDoc(doc(as('ad'), 'userSecrets', 'ed'), { password: 'y', updatedBy: 'ad' }));
+    for (const u of ['vw', 'ed', 'pw', 'stranger']) {
+      await assertFails(getDoc(doc(as(u), 'userSecrets', 'vw')));
+      await assertFails(setDoc(doc(as(u), 'userSecrets', u), { password: 'z', updatedBy: u }));
+    }
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'userSecrets', 'vw')));
+  });
 });
