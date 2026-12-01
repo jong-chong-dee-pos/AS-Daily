@@ -49,8 +49,8 @@ describe('firestore rules', () => {
     await assertSucceeds(setDoc(doc(as('ed'), 'perMonth', '2026-11'), per('ed')));
     await assertFails(setDoc(doc(as('ed'), 'perMonth', '2026-11'), per('ad')));
   });
-  it('monthly production figures, %OTD and Productivity jobs: editors write stamped, viewers only read', async () => {
-    for (const col of ['opsMonthly', 'otdMonthly', 'prodMonth']) {
+  it('monthly production figures, %OTD and Productivity totals: editors write stamped, viewers only read', async () => {
+    for (const col of ['opsMonthly', 'otdMonthly', 'prodTotal']) {
       await assertSucceeds(setDoc(doc(as('ed'), col, '2026-11'), { month: '2026-11', updatedBy: 'ed' }));
       await assertFails(setDoc(doc(as('ed'), col, '2026-10'), { month: '2026-10', updatedBy: 'ad' }));
       await assertFails(setDoc(doc(as('vw'), col, '2026-09'), { month: '2026-09', updatedBy: 'vw' }));
@@ -75,7 +75,7 @@ describe('firestore rules', () => {
   });
 
   it('user without Assembly access reads no Assembly data or settings', async () => {
-    for (const c of ['costMonthly', 'perMonth', 'lines', 'settings', 'opsMonthly', 'prodMonth']) await assertFails(getDoc(doc(as('no'), c, '2026-11')));
+    for (const c of ['costMonthly', 'perMonth', 'lines', 'settings', 'opsMonthly', 'prodTotal']) await assertFails(getDoc(doc(as('no'), c, '2026-11')));
     await assertSucceeds(getDoc(doc(as('no'), 'users', 'no')));
   });
   it('Assembly access comes from the per-area setting, not the role', async () => {
