@@ -17,7 +17,9 @@ export interface ArtifactDb {
 
 const PW = 'areas/partWarehouse';
 type PwPlanDoc = { days?: Record<string, PwPlanDay['qty']>; notes?: Record<string, string> };
-type PerMonthDoc = { entries?: Record<string, Omit<PerEntry, 'date' | 'lineId'>> };
+type PerMonthDoc = { entries?: Record<string, Omit<PerEntry, 'date' | 'lineId' | 'per'> & { per?: number }> };
+/** One line on one day as the entry page sees it: % PER may be blank when only a note was written. */
+export type PerDayRow = Omit<PerEntry, 'per'> & { per: number | null };
 type LotMonthDoc = { days?: Record<string, Omit<LotEntry, 'date'>> };
 type AbsenceMonthDoc = { days?: Record<string, Absence[]> };
 export interface WorkerRef { count: number; first: string; last: string; lineIds?: string[] }
@@ -60,20 +62,28 @@ export function makeArtifactRepo(db: ArtifactDb, uploadImage?: (f: Blob) => Prom
     saveTargetLabels: (l: TargetLabels) => db.doc('settings/targetLabels').set({ ...l, ...stamp() }),
     listUsers: async (): Promise<AppUser[]> => [],
 
+    /** Lines with a % PER, for reports and charts (rows holding only a note are left out). */
     async getPerEntries(from: string, to: string): Promise<PerEntry[]> {
+      return (await repo.getPerDayRows(from, to)).filter((e): e is PerEntry => typeof e.per === 'number');
+    },
+    /** Every saved row for the entry page, including rows that hold only a note (per = null). */
+    async getPerDayRows(from: string, to: string): Promise<PerDayRow[]> {
       const docs = await Promise.all(monthKeys(from, to).map((m) => read<PerMonthDoc>(`perMonth/${m}`)));
       return docs.flatMap((d) => Object.entries(d.entries ?? {}).map(([k, v]) => {
         const [date, lineId] = [k.slice(0, 10), k.slice(11)];
-        return { date, lineId, workerIds: v.workerIds, per: v.per, ...(v.notes?.some(Boolean) ? { notes: v.notes } : {}) };
-      })).filter((e) => e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+        return { date, lineId, workerIds: v.workerIds ?? [], per: typeof v.per === 'number' ? v.per : null, ...(v.notes?.some(Boolean) ? { notes: v.notes } : {}) };
+      })).filter((e) => e.date >= from && e.date <= to && (e.per !== null || e.notes))
+        .sort((a, b) => a.date.localeCompare(b.date));
     },
-    async savePerDay(date: string, rows: (Omit<PerEntry, 'per'> & { per: number | null })[]) {
+    /** A blank % PER with a note keeps the note (no per field); a blank % PER without one removes the row. */
+    async savePerDay(date: string, rows: PerDayRow[]) {
       const path = `perMonth/${date.slice(0, 7)}`;
       const entries = { ...(await read<PerMonthDoc>(path)).entries };
       for (const r of rows) {
         const k = `${date}_${r.lineId}`;
-        if (r.per === null) delete entries[k];
-        else entries[k] = { workerIds: r.workerIds, per: r.per, ...(r.notes?.some((n) => n.trim()) ? { notes: r.workerIds.map((_, i) => (r.notes![i] ?? '').trim()) } : {}) };
+        const notes = r.notes?.some((n) => n.trim()) ? { notes: r.workerIds.map((_, i) => (r.notes![i] ?? '').trim()) } : null;
+        if (r.per === null && !notes) delete entries[k];
+        else entries[k] = { workerIds: r.workerIds, ...(r.per !== null ? { per: r.per } : {}), ...(notes ?? {}) };
       }
       await db.doc(path).set({ entries, ...stamp() });
     },

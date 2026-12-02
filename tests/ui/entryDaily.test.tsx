@@ -129,12 +129,24 @@ describe('EntryDaily', () => {
     fireEvent.change(screen.getAllByLabelText('พนักงาน 2')[0], { target: { value: 'w2' } }); // someone else
     expect(screen.getByLabelText('หมายเหตุ SL1 พนักงาน 2')).toHaveValue('');
   });
-  it('a note needs the line % PER so it is not lost', async () => {
-    setup('2026-11-04');
+  it('saves a note on a line with a blank % PER (the note is kept, the line is not averaged)', async () => {
+    const repo = setup('2026-11-04');
     await waitFor(() => screen.getByLabelText('หมายเหตุ SL1 พนักงาน 1'));
     fireEvent.change(screen.getByLabelText('หมายเหตุ SL1 พนักงาน 1'), { target: { value: 'ลาครึ่งวัน' } });
-    expect(screen.getByRole('alert')).toHaveTextContent('ไลน์ SL1 มีหมายเหตุแต่ยังไม่ได้กรอก % PER');
-    expect(screen.getByRole('button', { name: 'บันทึก' })).toBeDisabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'บันทึก' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(repo.savePerDay).toHaveBeenCalledWith('2026-11-04', [
+      { date: '2026-11-04', lineId: 'sl1', workerIds: ['w1'], per: null, notes: ['ลาครึ่งวัน'] },
+      { date: '2026-11-04', lineId: 'sl2', workerIds: ['w2'], per: null },
+    ]));
+  });
+  it('loads a saved note whose line has no % PER', async () => {
+    const repo = fakeRepo({ ...data, per: [{ date: '2026-11-06', lineId: 'sl1', workerIds: ['w3'], per: null as unknown as number, notes: ['เครื่องเสีย'] }] });
+    render(<RepoContext.Provider value={repo}><EntryDaily initialDate="2026-11-06" /></RepoContext.Provider>);
+    await waitFor(() => expect(screen.getByLabelText('หมายเหตุ SL1 พนักงาน 1')).toHaveValue('เครื่องเสีย'));
+    expect(screen.getByLabelText('% PER SL1')).toHaveValue('');
+    expect(screen.getAllByLabelText('พนักงาน 1')[0]).toHaveValue('w3');
   });
   it('saves a note for the day\'s Lot out and loads it again', async () => {
     const repo = setup('2026-11-04');

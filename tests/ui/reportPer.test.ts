@@ -17,6 +17,25 @@ const base: ReportData = {
 };
 
 describe('ReportPer table', () => {
+  it('marks cells that have a per-worker note, including a line with a blank % PER', () => {
+    const d: ReportData = { ...base, perNotes: [
+      { date: '2026-11-02', lineId: 'sl3', workerIds: ['w2', 'w1'], per: 150, notes: ['', 'เปลี่ยนรุ่น'] },
+      { date: '2026-11-04', lineId: 'sl1', workerIds: ['w1'], per: null, notes: ['เครื่องเสีย'] },
+    ] };
+    const t = buildTable(d, { kind: 'month', month: '2026-11' }, 'line');
+    const sl1 = t.body.find((r) => r.cells[1].text === 'SL1')!;
+    const sl3 = t.body.find((r) => r.cells[1].text === 'SL3')!;
+    expect(sl1.cells[3 + 3].note).toBe('สมชาย: เครื่องเสีย (ไม่มี % PER)');
+    expect(sl1.cells[3 + 3].text).toBe('–');
+    expect(sl1.cells.at(-1)!.text).toBe('120.0'); // the note-only day is not averaged
+    expect(sl3.cells[3 + 1].note).toBe('สมชาย: เปลี่ยนรุ่น');
+    const person = buildTable(d, { kind: 'month', month: '2026-11' }, 'person');
+    const w2 = person.body.find((r) => r.cells[0].text.includes('สมหญิง'))!;
+    expect(w2.cells.some((c) => c.note)).toBe(false);
+    const year = buildTable(d, { kind: 'year', year: 2026 }, 'line');
+    expect(year.body.find((r) => r.cells[1].text === 'SL1')!.cells[3 + 10].note).toBe('04/11 · สมชาย: เครื่องเสีย (ไม่มี % PER)');
+  });
+
   it('month view: line × day, below-target marked, overall from included lines', () => {
     const t = buildTable(base, { kind: 'month', month: '2026-11' }, 'line');
     expect(t.head).toHaveLength(3 + 30 + 1);

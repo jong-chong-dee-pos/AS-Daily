@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useRepo } from './RepoContext';
+import type { PerDayRow } from './artifactRepo';
 import { bounds } from '../calc/period';
 import { DEFAULT_TARGET_LABELS, type TargetLabels } from '../types';
 import type { CostMonth, Line, LotEntry, MonthlySummary, OpsMonth, OtdMonth, PerEntry, Period, Target, Worker } from '../types';
 
 export interface ReportData {
   lines: Line[]; workers: Worker[]; per: PerEntry[]; lot: LotEntry[]; cost: CostMonth[];
+  /** Every %PER row that carries a per-worker note, including rows with a blank % PER (not averaged). */
+  perNotes?: PerDayRow[];
   targets: Target[]; summaries: MonthlySummary[];
   /** Admin-chosen names for the two targets. */
   labels?: TargetLabels;
@@ -31,7 +34,7 @@ export function useReportData(p: Period): { data: ReportData | null; error: stri
     const py2 = String(Number(from.slice(0, 4)) - 2);
     setData(null); setError('');
     Promise.all([
-      repo.listLines(), repo.listWorkers(), repo.getPerEntries(from, to), repo.getLotEntries(from, to),
+      repo.listLines(), repo.listWorkers(), repo.getPerDayRows(from, to), repo.getLotEntries(from, to),
       repo.getCostMonths(from.slice(0, 7), to.slice(0, 7)), repo.listTargets(),
       repo.getMonthlySummaries(from.slice(0, 7), to.slice(0, 7)),
       repo.getLotEntries(`${py}-01-01`, `${py}-12-31`), repo.getMonthlySummaries(`${py}-01`, `${py}-12`),
@@ -39,8 +42,10 @@ export function useReportData(p: Period): { data: ReportData | null; error: stri
       repo.getTargetLabels().catch(() => null),
       repo.getOpsMonths(from.slice(0, 7), to.slice(0, 7)).catch(() => []),
       repo.getOtdMonths(`${py2}-12`, to.slice(0, 7)).catch(() => []),
-    ]).then(([lines, workers, per, lot, cost, targets, summaries, pLot, pSum, pYear, p2Year, labels, ops, otd]) => {
-      if (live) setData({ lines, workers, per, lot, cost, targets, summaries, labels: { ...DEFAULT_TARGET_LABELS, ...(labels ?? {}) },
+    ]).then(([lines, workers, perRows, lot, cost, targets, summaries, pLot, pSum, pYear, p2Year, labels, ops, otd]) => {
+      const per = perRows.filter((e): e is PerEntry => typeof e.per === 'number');
+      const perNotes = perRows.filter((e) => e.notes?.some((n) => n.trim()));
+      if (live) setData({ lines, workers, per, perNotes, lot, cost, targets, summaries, labels: { ...DEFAULT_TARGET_LABELS, ...(labels ?? {}) },
         prevYear: { lot: pLot, summaries: pSum, yearSummary: pYear[0] ?? null }, prev2Year: p2Year[0] ?? null, ops, otd });
     }).catch(() => live && setError('โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชหน้า'));
     return () => { live = false; };

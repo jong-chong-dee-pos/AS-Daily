@@ -50,6 +50,27 @@ describe('artifact repo', () => {
     expect(await r.getPerEntries('2026-11-03', '2026-11-30')).toEqual([]);
   });
 
+  it('keeps a note-only row (blank % PER) for the entry page but leaves it out of reports', async () => {
+    const { db, store } = memDb();
+    const r = makeArtifactRepo(db);
+    await r.savePerDay('2026-11-02', [
+      { date: '2026-11-02', lineId: 'sl1', workerIds: ['w1'], per: null, notes: [' ลาครึ่งวัน '] },
+      { date: '2026-11-02', lineId: 'sl2', workerIds: ['w2'], per: 130 },
+      { date: '2026-11-02', lineId: 'sl3', workerIds: ['w3'], per: null, notes: ['  '] },
+    ]);
+    const doc = store.get('perMonth/2026-11') as { entries: Record<string, unknown> };
+    expect(doc.entries['2026-11-02_sl1']).toEqual({ workerIds: ['w1'], notes: ['ลาครึ่งวัน'] });
+    expect(doc.entries['2026-11-02_sl3']).toBeUndefined();
+    expect(await r.getPerEntries('2026-11-01', '2026-11-30')).toEqual([{ date: '2026-11-02', lineId: 'sl2', workerIds: ['w2'], per: 130 }]);
+    expect(await r.getPerDayRows('2026-11-02', '2026-11-02')).toEqual([
+      { date: '2026-11-02', lineId: 'sl1', workerIds: ['w1'], per: null, notes: ['ลาครึ่งวัน'] },
+      { date: '2026-11-02', lineId: 'sl2', workerIds: ['w2'], per: 130 },
+    ]);
+    // Clearing the note with % PER still blank removes the row.
+    await r.savePerDay('2026-11-02', [{ date: '2026-11-02', lineId: 'sl1', workerIds: ['w1'], per: null }]);
+    expect(await r.getPerDayRows('2026-11-02', '2026-11-02')).toHaveLength(1);
+  });
+
   it('saves, filters and deletes lot days', async () => {
     const { db } = memDb();
     const r = makeArtifactRepo(db);

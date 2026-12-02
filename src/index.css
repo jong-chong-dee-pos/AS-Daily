@@ -629,3 +629,23 @@ button.link-btn { background: none; border: none; padding: 0; color: var(--ink-3
 .prod-table tr.hl td { background: var(--violet-soft, #f1eefe); font-weight: 700; color: var(--ink); }
 .prod-table td.cur { box-shadow: inset 1px 0 0 #c9c1f7, inset -1px 0 0 #c9c1f7; }
 @media (max-width: 860px) { .cards.prod-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* %PER table: per-worker note marker (orange dot) and its hover note. */
+.pertable td.has-note { position: relative; }
+.cell-note { position: absolute; inset: 0; cursor: help; }
+.cell-note::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #f08a24; }
+.pertable td.has-note:hover { outline: 2px solid #f8c58f; outline-offset: -2px; }
+.cell-note-tip { position: fixed; z-index: 50; max-width: 280px; padding: 8px 10px; border-radius: 10px; background: #fff; color: var(--ink);
+  border: 1px solid #f8c58f; box-shadow: 0 8px 24px rgba(30, 27, 75, .14); font-size: 13px; font-weight: 400; line-height: 1.45; text-align: left; white-space: pre-line; pointer-events: none; }
+
+/* Per-chart PNG download: small icon in the card's top-right corner. */
+.chart { position: relative; }
+.chart:has(> .chart-dl) > figcaption { padding-right: 40px; }
+.chart-dl { position: absolute; top: 14px; right: 14px; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: 9px;
+  background: #fff; color: var(--ink-3); border: 1px solid #e4e2f0; box-shadow: none; cursor: pointer; z-index: 2; min-height: 0; }
+.chart-dl:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.chart-dl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-dl:disabled { cursor: progress; opacity: 1; }
+.chart-dl.failed { color: #c92a52; border-color: #f2b8c6; }
+.chart-dl .spin { animation: chart-dl-spin .8s linear infinite; }
+@keyframes chart-dl-spin { to { transform: rotate(360deg); } }

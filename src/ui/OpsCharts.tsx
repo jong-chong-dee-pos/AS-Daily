@@ -11,6 +11,8 @@ import { fmtNum, MONTHS } from './format';
 import { useNarrow } from './useNarrow';
 import { PAL } from './palette';
 import { NoteDot, NoteLegend, NoteTip, notedNames, type NoteKey } from './chartNotes';
+import { axisWidth, fmtFull, needsUpright, useWidth, widestLabel } from './chartFit';
+import { ChartDownload } from './ChartDownload';
 
 export interface OpsPoint { name: string; [k: string]: string | number | null }
 interface Series { key: string; name: string; color: string; digits: number }
@@ -76,7 +78,8 @@ function BarValue({ x = 0, y = 0, width = 0, value, text, vertical }: ValueProps
     ? <text x={cx} y={y - 5} transform={`rotate(-90 ${cx} ${y - 5})`} dominantBaseline="central" fontSize={12} fontWeight={600} fill="#2a2750">{text(value)}</text>
     : <text x={cx} y={y - 6} textAnchor="middle" fontSize={12} fontWeight={600} fill="#2a2750">{text(value)}</text>;
 }
-const big = (v: number, digits: number) => (Math.abs(v) >= 10000 ? `${fmtNum(v / 1000, 1)}k` : fmtNum(v, digits));
+/** Full numbers (no "k"): whole from 1,000 up, small per-pcs values keep their decimals. */
+const big = fmtFull;
 
 /**
  * Bars by month, optionally with a line on its own right-hand axis (production volume),
@@ -93,6 +96,17 @@ export function MonthChart({ title, sub, data, bars, line, height = 300, unit = 
   // On a phone 12+ months don't fit side by side: label every other month and leave
   // the values to the tooltip (tap a bar).
   const crowded = useNarrow() && data.length > 6;
+  const [boxRef, boxW] = useWidth<HTMLDivElement>();
+  const paired = bars.length > 1;
+  const nums = bars.flatMap((b) => data.map((p) => p[b.key])).filter((v): v is number => typeof v === 'number');
+  const yW = axisWidth(Math.max(0, ...nums, target?.y ?? 0), (v) => big(v, 0));
+  const lineVals = line ? data.map((p) => p[line.key]).filter((v): v is number => typeof v === 'number') : [];
+  const rW = line ? axisWidth(Math.max(0, ...lineVals), (v) => big(v, 0)) : 0;
+  const widest = Math.max(0, ...bars.map((b) => widestLabel(data.map((p) => p[b.key]), (v) => `${big(v, b.digits)}${unit}`)));
+  const upright = needsUpright(paired, widest, boxW - yW - (line ? rW : 12), data.length);
+  const baseTop = paired && !crowded ? 66 : 28;
+  const top = crowded ? 28 : upright ? Math.max(baseTop, widest + 12) : 28;
+  const fullHeight = height + Math.max(0, top - baseTop);
   const items = legend ?? [
     ...bars.map((b) => ({ name: b.name, color: b.color })),
     ...(line ? [{ name: `${line.name} (แกนขวา)`, color: line.color }] : []),
@@ -100,6 +114,7 @@ export function MonthChart({ title, sub, data, bars, line, height = 300, unit = 
   return (
     // Paired bars take the full row so each bar's upright value has room.
     <figure className={bars.length > 1 ? 'chart span2' : 'chart'}>
+      <ChartDownload title={title} />
       <figcaption>
         <span className="chart-title">{title}{sub && <small>{sub}</small>}</span>
         <span className="chart-legend">
@@ -109,21 +124,22 @@ export function MonthChart({ title, sub, data, bars, line, height = 300, unit = 
         </span>
       </figcaption>
       {!hasData ? <p className="empty" style={{ height: height - 60 }}>ยังไม่มีข้อมูลของปีนี้</p> : (
-        <ResponsiveContainer width="100%" height={height}>
-          <ComposedChart data={data} margin={{ top: bars.length > 1 && !crowded ? 66 : 28, right: line ? 4 : 12, left: 0, bottom: 0 }} barGap={3} barCategoryGap={bars.length > 1 ? '18%' : '28%'}>
+        <div ref={boxRef} className="chart-plot">
+        <ResponsiveContainer width="100%" height={fullHeight}>
+          <ComposedChart data={data} margin={{ top, right: line ? 4 : 12, left: 0, bottom: 0 }} barGap={3} barCategoryGap={bars.length > 1 ? '18%' : '28%'}>
             <CartesianGrid stroke="#eeedf6" strokeDasharray="4 4" vertical={false} />
             <XAxis dataKey="name" tick={<XTick noted={noted} />} height={(data.some((p) => /-\d{2}$| /.test(String(p.name))) ? 40 : 30) + (noted.size ? 8 : 0)} axisLine={{ stroke: '#dcdaea' }} tickLine={false} interval={crowded ? 'preserveStartEnd' : 0} minTickGap={6} />
-            <YAxis yAxisId="l" tick={AXIS} axisLine={false} tickLine={false} width={48} domain={[0, 'auto']}
+            <YAxis yAxisId="l" tick={AXIS} axisLine={false} tickLine={false} width={yW} domain={[0, 'auto']}
               tickFormatter={(v: number) => big(v, bars[0].digits > 0 && v < 10 ? 1 : 0)} />
-            {line && <YAxis yAxisId="r" orientation="right" tick={{ ...AXIS, fill: line.color }} axisLine={false} tickLine={false} width={48}
+            {line && <YAxis yAxisId="r" orientation="right" tick={{ ...AXIS, fill: line.color }} axisLine={false} tickLine={false} width={rW}
               domain={[0, 'auto']} tickFormatter={(v: number) => big(v, 0)} />}
             <Tooltip cursor={{ fill: 'rgba(108,92,231,.06)' }}
-              content={<NoteTip keys={notes} fmt={(v, n) => `${fmtNum(v, [...bars, ...(line ? [line] : [])].find((s) => s.name === n)?.digits ?? 0)}${unit}`} />} />
+              content={<NoteTip keys={notes} fmt={(v, n) => `${big(v, [...bars, ...(line ? [line] : [])].find((s) => s.name === n)?.digits ?? 0)}${unit}`} />} />
             {target && <ReferenceLine yAxisId="l" y={target.y} stroke={PAL.target} strokeWidth={2} strokeDasharray="6 4" />}
             {bars.map((b) => (
               <Bar key={b.key} yAxisId="l" dataKey={b.key} name={b.name} fill={b.color} radius={[6, 6, 0, 0]} maxBarSize={bars.length > 1 ? 26 : 40} isAnimationActive={false}>
                 {colorOf && data.map((p, i) => <Cell key={i} fill={colorOf(typeof p[b.key] === 'number' ? (p[b.key] as number) : null)} />)}
-                {!crowded && <LabelList dataKey={b.key} content={(p) => <BarValue {...(p as ValueProps)} text={(v) => `${big(v, b.digits)}${unit}`} vertical={bars.length > 1} />} />}
+                {!crowded && <LabelList dataKey={b.key} content={(p) => <BarValue {...(p as ValueProps)} text={(v) => `${big(v, b.digits)}${unit}`} vertical={upright} />} />}
               </Bar>
             ))}
             {line && (
@@ -131,6 +147,7 @@ export function MonthChart({ title, sub, data, bars, line, height = 300, unit = 
             )}
           </ComposedChart>
         </ResponsiveContainer>
+        </div>
       )}
     </figure>
   );
@@ -148,8 +165,13 @@ export function StackCard({ title, sub, data, strips, notes = [] }: { title: str
   const crowded = useNarrow() && data.length > 6;
   const noted = notedNames(data, notes);
   const hasData = data.some((p) => strips.some((st) => typeof p[st.key] === 'number'));
+  const [boxRef, boxW] = useWidth<HTMLElement>();
+  // One Y-axis width for every strip so the months line up; wide enough for the biggest full number.
+  const yW = Math.max(56, ...strips.filter((st) => st.kind === 'bar').map((st) =>
+    axisWidth(Math.max(0, ...data.map((p) => p[st.key]).filter((v): v is number => typeof v === 'number')), (v) => big(v, 0))));
   return (
-    <figure className="chart wide stack">
+    <figure className="chart wide stack" ref={boxRef}>
+      <ChartDownload title={title} />
       <figcaption>
         <span className="chart-title">{title}{sub && <small>{sub}</small>}</span>
         {noted.size > 0 && <span className="chart-legend"><NoteLegend show /></span>}
@@ -157,20 +179,23 @@ export function StackCard({ title, sub, data, strips, notes = [] }: { title: str
       {!hasData ? <p className="empty">ยังไม่มีข้อมูลของปีนี้</p> : strips.map((st, si) => {
         const vals = data.map((p) => p[st.key]).filter((v): v is number => typeof v === 'number');
         const text = (v: number) => (st.kind === 'line' ? fmtNum(v, st.digits) : big(v, st.digits));
+        const widest = widestLabel(vals, text);
+        const upright = st.kind === 'bar' && !crowded && needsUpright(false, widest, boxW - 40 - yW - 16, data.length);
+        const top = upright ? Math.max(24, widest + 12) : 24;
         return (
           <div key={st.key} className="stack-part">
             <div className="stack-band">{st.name}</div>
-            <ResponsiveContainer width="100%" height={st.height}>
-              <ComposedChart data={data} syncId={title} margin={{ top: 24, right: 16, left: 0, bottom: 0 }} barCategoryGap="34%">
+            <ResponsiveContainer width="100%" height={st.height + top - 24}>
+              <ComposedChart data={data} syncId={title} margin={{ top, right: 16, left: 0, bottom: 0 }} barCategoryGap="34%">
                 <CartesianGrid stroke="#eeedf6" strokeDasharray="4 4" vertical={false} />
                 {/* The note dot sits under the first strip's months only. */}
                 <XAxis dataKey="name" tick={<XTick noted={si === 0 ? noted : undefined} />} height={si === 0 && noted.size ? 34 : 26} axisLine={{ stroke: '#dcdaea' }} tickLine={false} interval={crowded ? 'preserveStartEnd' : 0} minTickGap={6} />
                 {st.kind === 'line'
-                  ? <YAxis tick={false} axisLine={false} tickLine={false} width={56}
+                  ? <YAxis tick={false} axisLine={false} tickLine={false} width={yW}
                       domain={vals.length ? [Math.min(...vals) * 0.85, Math.max(...vals) * 1.05] : [0, 'auto']} />
-                  : <YAxis tick={AXIS} axisLine={false} tickLine={false} width={56} domain={[0, 'auto']}
+                  : <YAxis tick={AXIS} axisLine={false} tickLine={false} width={yW} domain={[0, 'auto']}
                       tickFormatter={(v: number) => big(v, st.digits > 0 && v < 10 ? 1 : 0)} />}
-                <Tooltip cursor={{ fill: 'rgba(108,92,231,.06)' }} content={<NoteTip keys={notes} fmt={(v) => fmtNum(v, st.digits)} />} />
+                <Tooltip cursor={{ fill: 'rgba(108,92,231,.06)' }} content={<NoteTip keys={notes} fmt={(v) => (st.kind === 'line' ? fmtNum(v, st.digits) : big(v, st.digits))} />} />
                 {/* An empty bar series puts the line's points in the middle of each month, over the bars below. */}
                 {st.kind === 'line' && <Bar dataKey="_" legendType="none" isAnimationActive={false} />}
                 {st.kind === 'line'
@@ -178,7 +203,7 @@ export function StackCard({ title, sub, data, strips, notes = [] }: { title: str
                       {!crowded && <LabelList dataKey={st.key} content={(p) => <BarValue {...(p as ValueProps)} text={text} vertical={false} />} />}
                     </Line>
                   : <Bar dataKey={st.key} name={st.name} fill={st.color} radius={[6, 6, 0, 0]} maxBarSize={44} isAnimationActive={false}>
-                      {!crowded && <LabelList dataKey={st.key} content={(p) => <BarValue {...(p as ValueProps)} text={text} vertical={false} />} />}
+                      {!crowded && <LabelList dataKey={st.key} content={(p) => <BarValue {...(p as ValueProps)} text={text} vertical={upright} />} />}
                     </Bar>}
               </ComposedChart>
             </ResponsiveContainer>
@@ -269,6 +294,7 @@ function GroupChart({ sub, data, legend }: { sub: string; data: OpsPoint[]; lege
   const hasData = data.some((p) => typeof p.pct === 'number');
   return (
     <figure className="chart">
+      <ChartDownload title={`OTD FG81 By Group ${sub}`} />
       <figcaption>
         <span className="chart-title">%OTD FG 81 By Group<small>{sub}</small></span>
         <span className="chart-legend">
