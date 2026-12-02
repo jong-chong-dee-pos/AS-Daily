@@ -3,6 +3,7 @@ import { fmtNum } from './format';
 import { useNarrow } from './useNarrow';
 import { PAL } from './palette';
 import { NoteDot, NoteLegend, NoteTip, notedNames } from './chartNotes';
+import { ChartDownload } from './ChartDownload';
 
 /** One column of a Part Warehouse chart: a month, an earlier year-end, or an average. */
 export interface PwPoint { name: string; [k: string]: string | number | null | undefined }
@@ -45,6 +46,7 @@ export function PwChart({ title, sub, data, stack, bars, lines = [], labelKey, d
   const upright = data.length > 20;
   return (
     <figure className="chart pw-chart">
+      <ChartDownload title={title} />
       <figcaption>
         <span className="chart-title">{title}{sub && <small>{sub}</small>}</span>
         <span className="chart-legend">

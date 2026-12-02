@@ -11,8 +11,10 @@ import { COST_CATEGORIES, type AsmNoteKey, type CostCategory, type LotEntry, typ
 import { COST_LABEL } from './labels';
 import { buildCostRows } from '../pages/ReportCost';
 import { fmtNum, MONTHS } from './format';
+import { axisWidth, fmtFull, needsUpright, useWidth, widestLabel } from './chartFit';
 import { PAL } from './palette';
 import { NoteDot, NoteLegend, NoteTip, notedNames, type NoteKey } from './chartNotes';
+import { ChartDownload } from './ChartDownload';
 
 
 export interface Point { name: string; [k: string]: string | number | null }
@@ -169,8 +171,27 @@ export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, u
   const compact = bars.length > 1;
   const [hover, setHover] = useState<number | null>(null);
   const canPick = (i: number | null | undefined) => onPick && i != null && data[i] ? onPick.can(data[i]) : false;
-  const fmtBar = (digits: number) => (v: number) => (compact && Math.abs(v) >= 1000 ? `${fmtNum(v / 1000, 1)}k` : fmtNum(v, digits));
+  const fmtBar = (digits: number) => (v: number) => fmtFull(v, digits);
   const dense = data.length > 16;
+  // Full numbers: the Y axis grows to fit them, and bar values stand upright (with the chart
+  // taller by the same amount) whenever they would not fit their column side by side.
+  const [boxRef, boxW] = useWidth<HTMLDivElement>();
+  const nums = bars.flatMap((b) => data.map((p) => p[b.key])).filter((v): v is number => typeof v === 'number');
+  const hi = Math.max(0, ...nums), lo = Math.min(0, ...nums);
+  const yFmt = (v: number) => (compact ? fmtFull(v, 0) : fmtNum(v, bars[0].digits > 0 && Math.abs(v) < 10 ? 1 : 0));
+  const yW = compact ? axisWidth(Math.max(hi, -lo), yFmt) : 40;
+  const widest = Math.max(0, ...bars.map((b) => widestLabel(data.map((p) => p[b.key]), fmtBar(b.digits))));
+  const upright = needsUpright(compact, widest, boxW - yW - 8, data.length);
+  const baseTop = compact ? 62 : 26;
+  const top = upright ? Math.max(baseTop, widest + 12) : 26;
+  const fullHeight = height + Math.max(0, top - baseTop);
+  const xH = 40;
+  /** Room under the lowest (negative) bar for its upright value. */
+  const lowEdge = (dataLo: number) => {
+    if (dataLo >= 0) return 0;
+    const H = fullHeight - top - xH, W = widest + 10;
+    return H > W * 1.5 ? -(W * hi + -dataLo * H) / (H - W) : dataLo * 2.2;
+  };
   // On a phone the month names skip when they would touch, and paired bars leave their values to the tooltip.
   const narrow = useNarrow();
   const legend = [
@@ -181,6 +202,7 @@ export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, u
   ];
   return (
     <figure className="chart" style={canPick(hover) ? { cursor: 'pointer' } : undefined}>
+      <ChartDownload title={title} />
       <figcaption>
         <span className="chart-title">{title}{sub && <small>{sub}</small>}{warn && <small className="chart-warn" role="note">{warn}</small>}</span>
         <span className="chart-legend">
@@ -188,8 +210,9 @@ export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, u
           <NoteLegend show={noted.size > 0} />
         </span>
       </figcaption>
-      <ResponsiveContainer width="100%" height={height}>
-        <ComposedChart data={data} margin={{ top: compact ? 62 : 26, right: 8, left: 0, bottom: 0 }} barGap={1} barCategoryGap={compact ? '6%' : '22%'}
+      <div ref={boxRef} className="chart-plot">
+      <ResponsiveContainer width="100%" height={fullHeight}>
+        <ComposedChart data={data} margin={{ top, right: 8, left: 0, bottom: 0 }} barGap={1} barCategoryGap={compact ? '6%' : '22%'}
           {...(onPick ? {
             // The whole column answers, not only the bar: a small bar is hard to hit.
             onMouseMove: (e: { activeTooltipIndex?: number } | null) => setHover(e?.activeTooltipIndex ?? null),
@@ -198,11 +221,11 @@ export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, u
           } : {})}>
           <CartesianGrid stroke="#eeedf6" strokeDasharray="4 4" vertical={false} />
           <XAxis dataKey="name" tick={<XTick noted={noted} every={!narrow && dense ? 2 : 1} />} height={noted.size ? 48 : 40} axisLine={{ stroke: '#dcdaea' }} tickLine={false} interval={narrow ? 'preserveStartEnd' : 0} minTickGap={narrow ? 6 : 5} />
-          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={compact ? 52 : 40}
-            domain={compact ? [(lo: number) => (lo < 0 ? lo * 2.2 : 0), 'auto'] : [0, 'auto']}
-            tickFormatter={(v: number) => (compact ? `${fmtNum(v / 1000, 0)}k` : fmtNum(v, bars[0].digits > 0 && Math.abs(v) < 10 ? 1 : 0))} />
+          <YAxis tick={AXIS} axisLine={false} tickLine={false} width={yW}
+            domain={compact ? [lowEdge, 'auto'] : [0, 'auto']}
+            tickFormatter={yFmt} />
           <Tooltip cursor={{ fill: canPick(hover) ? 'rgba(108,92,231,.14)' : 'rgba(108,92,231,.06)' }}
-            content={<NoteTip keys={notes} fmt={(v, n) => `${fmtNum(v, [...bars, ...(line ? [line] : [])].find((s) => s.name === n)?.digits ?? 0)}${unit}`}
+            content={<NoteTip keys={notes} fmt={(v, n) => `${fmtFull(v, [...bars, ...(line ? [line] : [])].find((s) => s.name === n)?.digits ?? 0)}${unit}`}
               title={(l, p) => (onPick && onPick.can(p as Point) ? `${l} · กดเพื่อดูรายละเอียด` : l)} />} />
           {compact && <ReferenceLine y={0} stroke="#cfcde0" />}
           {bars.map((b) => (
@@ -215,7 +238,7 @@ export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, u
                 return <Cell key={i} fill={fill} fillOpacity={onPick && hover === i && canPick(i) ? 0.8 : 1} />;
               })}
               {!(narrow && (compact || data.length > 8)) && <LabelList dataKey={b.key} content={(props) => (dense && !(props as LabelProps).value ? null :
-                <BarValue {...(props as LabelProps)} fmt={fmtBar(b.digits)} vertical={compact}
+                <BarValue {...(props as LabelProps)} fmt={fmtBar(b.digits)} vertical={upright}
                   color={b.key === 'variance' ? (Number((props as LabelProps).value) < 0 ? '#c92a52' : '#0b7d4a') : '#2a2750'} />
               )} />}
             </Bar>
@@ -226,6 +249,7 @@ export function ExcelChart({ title, sub, warn, data, bars, line, height = 300, u
           )}
         </ComposedChart>
       </ResponsiveContainer>
+      </div>
     </figure>
   );
 }
@@ -279,7 +303,7 @@ export const LotWeekChart = ({ lot, month, targets, label }: { lot: LotEntry[]; 
 );
 
 export const ProcessCostChart = ({ d, year, height = 340 }: { d: ReportData; year: number; height?: number }) => (
-  <ExcelChart title={`Process Cost ${year}`} sub="รวม Electric + Labor-OT + Labor-Sub + Consumed · ตัวเลขบนแท่งเป็นพันบาท (k) · เดือนที่กรอกไม่ครบ 4 หมวดจะเว้นว่าง"
+  <ExcelChart title={`Process Cost ${year}`} sub="รวม Electric + Labor-OT + Labor-Sub + Consumed (บาท) · เดือนที่กรอกไม่ครบ 4 หมวดจะเว้นว่าง"
     data={processCostSeries(d, year)} height={height} notes={COST_CATEGORIES.map((c) => ({ key: `note_${c}`, label: COST_LABEL[c] }))}
     bars={[
       { key: 'standard', name: 'Standard', color: C.std, digits: 0 },
@@ -289,7 +313,7 @@ export const ProcessCostChart = ({ d, year, height = 340 }: { d: ReportData; yea
 );
 
 export const CostChart = ({ d, year, cat, label, height = 340 }: { d: ReportData; year: number; cat: CostCategory; label: string; height?: number }) => (
-  <ExcelChart title={`${label} ${year}`} sub="ตัวเลขบนแท่งเป็นพันบาท (k)" data={costSeries(d, year, cat)} height={height} notes={[{ key: 'note' }]}
+  <ExcelChart title={`${label} ${year}`} sub="บาท" data={costSeries(d, year, cat)} height={height} notes={[{ key: 'note' }]}
     bars={[
       { key: 'standard', name: 'Standard', color: C.std, digits: 0 },
       { key: 'actual', name: 'Actual', color: C.act, digits: 0 },
@@ -332,6 +356,7 @@ export function SentFgChart({ d, year, onPick, height = 380 }: { d: ReportData; 
   const label = d.labels?.lot ?? 'เป้า';
   return (
     <figure className="chart clickable">
+      <ChartDownload title={`Lot out FG ${year}`} />
       <figcaption>
         <span className="chart-title">Lot ส่งตรวจ เทียบ Lot out FG และ Lot out FG % รายเดือน {year}<small>กดที่เดือนเพื่อดูรายละเอียดงานที่ถูก Lot out FG</small></span>
         <span className="chart-legend">
@@ -401,6 +426,7 @@ export function PerRankChart({ title, sub, rows, target }: { title: string; sub?
   const nameWidth = Math.min(200, Math.max(70, ...data.map((r) => r.name.length * 8 + 16)));
   return (
     <figure className="chart">
+      <ChartDownload title={`PER Rank ${sub ?? ''}`} />
       <figcaption>
         <span className="chart-title">{title}{sub && <small>{sub}</small>}</span>
         <span className="chart-legend">

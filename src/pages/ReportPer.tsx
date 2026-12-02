@@ -10,6 +10,8 @@ import { usePeriod } from '../ui/usePeriod';
 import { fmtDate, fmtMonth, fmtNum, MONTHS } from '../ui/format';
 import { ExportButtons } from '../ui/ExportButtons';
 import { workerLabel } from '../ui/labels';
+import { NOTE_COLOR } from '../ui/chartNotes';
+import type { PerDayRow } from '../data/artifactRepo';
 import { PerMonthChart, PerRankChart, yearOf, type RankRow } from '../ui/ExcelCharts';
 
 type Tab = 'line' | 'setter' | 'person';
@@ -86,7 +88,7 @@ export function ReportPer() {
                         const j = k + from;
                         const isNum = j >= table.firstNum;
                         const heat = j >= table.colStart && c.raw !== undefined && c.raw !== null ? (c.below ? 'heat-bad' : 'heat-ok') : '';
-                        return <td key={j} className={`${isNum ? 'num' : ''} ${k === 0 ? 'sticky-col' : ''} ${table.weekend[j] ? 'wk' : ''} ${heat}`}>{k === 0 && tab === 'line' ? <b>{c.text}</b> : c.text}</td>;
+                        return <td key={j} className={`${isNum ? 'num' : ''} ${k === 0 ? 'sticky-col' : ''} ${table.weekend[j] ? 'wk' : ''} ${heat} ${c.note ? 'has-note' : ''}`}>{k === 0 && tab === 'line' ? <b>{c.text}</b> : c.text}{c.note && <CellNote text={c.note} />}</td>;
                       })}
                     </tr>
                   );
@@ -102,6 +104,7 @@ export function ReportPer() {
             <span><i style={{ background: 'var(--good-soft)' }} />ถึงเป้า</span>
             <span><i style={{ background: 'var(--bad-soft)' }} />ต่ำกว่าเป้าของเดือนนั้น</span>
             <span><i style={{ background: '#eef0f5' }} />วันอาทิตย์</span>
+            {(tab === 'line' || tab === 'person') && <span><i style={{ background: NOTE_COLOR, borderRadius: '50%' }} />มีหมายเหตุ (ชี้เมาส์เพื่อดู)</span>}
             <span>ค่ารวมเฉลี่ยจากไลน์ที่ตั้งให้นับเข้าค่ารวม</span>
           </p>
           {table.body.length === 0 && <p className="empty">ไม่มีข้อมูลในช่วงนี้</p>}
@@ -109,6 +112,19 @@ export function ReportPer() {
         </div>
       )}
     </section>
+  );
+}
+
+/** Orange dot in the cell's corner; hovering (or focusing) it shows the note beside the cell. */
+function CellNote({ text }: { text: string }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const show = (el: HTMLElement | null) => { if (!el) return; const r = el.getBoundingClientRect(); setAt({ x: Math.min(r.right + 8, window.innerWidth - 300), y: r.top }); };
+  return (
+    <span className="cell-note" tabIndex={0} aria-label={`หมายเหตุ: ${text}`} data-testid="cell-note"
+      onMouseEnter={(e) => show(e.currentTarget.parentElement as HTMLElement)} onMouseLeave={() => setAt(null)}
+      onFocus={(e) => show(e.currentTarget.parentElement as HTMLElement)} onBlur={() => setAt(null)}>
+      {at && <span className="cell-note-tip" role="tooltip" style={{ left: at.x, top: at.y }}>{text}</span>}
+    </span>
   );
 }
 
@@ -185,7 +201,7 @@ export function importedNote(d: ReportData, p: Period): { text: string; detail: 
 export const periodName = (p: Period) =>
   p.kind === 'year' ? String(p.year) : p.kind === 'month' ? p.month : `${p.from}_${p.to}`;
 
-interface Cell { text: string; below?: boolean; raw?: string | number | null }
+interface Cell { text: string; below?: boolean; raw?: string | number | null; note?: string }
 interface Built { head: string[]; headSub: string[]; weekend: boolean[]; colGroup: string; colStart: number; firstNum: number; body: { cells: Cell[]; group?: boolean }[]; foot?: Cell[]; exportRows: (string | number | null)[][] }
 
 export function buildTable(d: ReportData, p: Period, tab: Tab): Built {
@@ -202,7 +218,12 @@ export function buildTable(d: ReportData, p: Period, tab: Tab): Built {
   const pTarget = periodPerTarget(d, p);
   const periodTarget = (v: number | null): boolean => v !== null && v < pTarget;
   const workerName = (id: string) => workerLabel(d.workers, id);
-  const lines = d.lines.filter((l) => l.active || d.per.some((e) => e.lineId === l.id));
+  const lines = d.lines.filter((l) => l.active || d.per.some((e) => e.lineId === l.id) || (d.perNotes ?? []).some((e) => e.lineId === l.id));
+  const notesIn = (c: string) => (d.perNotes ?? []).filter((e) => (byYear ? e.date.startsWith(c) : e.date === c));
+  /** Notes of one line (or one worker) in a column, one per line of text: "12/11 · name: note". */
+  const noteText = (c: string, keep: (e: PerDayRow, i: number) => boolean) => notesIn(c).flatMap((e) =>
+    e.workerIds.map((id, i) => [id, (e.notes?.[i] ?? '').trim(), i] as const).filter(([, n, i]) => n && keep(e, i))
+      .map(([id, n]) => `${byYear ? `${fmtDate(e.date).slice(0, 5)} · ` : ''}${workerName(id)}: ${n}${e.per === null ? ' (ไม่มี % PER)' : ''}`)).join('\n') || undefined;
 
   let head: string[]; let body: Built['body']; let foot: Cell[] | undefined; let firstNum: number;
 
@@ -215,10 +236,10 @@ export function buildTable(d: ReportData, p: Period, tab: Tab): Built {
       return [
         { group: true, cells: [{ text: s }, { text: '' }, { text: 'เฉลี่ย Setter' }, ...cols.map(() => ({ text: '' })), { ...cell(sv), below: periodTarget(sv) }] },
         ...lines.filter((l) => l.setter === s).map((l) => {
-          const last = [...d.per].filter((e) => e.lineId === l.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+          const last = [...d.per, ...(d.perNotes ?? [])].filter((e) => e.lineId === l.id).sort((a, b) => b.date.localeCompare(a.date))[0];
           const names = (last?.workerIds ?? l.defaultWorkerIds).map(workerName).join(', ');
           const avg = lineAverage(d.per, l.id);
-          return { cells: [{ text: '' }, { text: l.code }, { text: names }, ...cols.map((c) => cell(lineAverage(inCol(c), l.id), c)), { ...cell(avg), below: periodTarget(avg) }] };
+          return { cells: [{ text: '' }, { text: l.code }, { text: names }, ...cols.map((c) => ({ ...cell(lineAverage(inCol(c), l.id), c), note: noteText(c, (e) => e.lineId === l.id) })), { ...cell(avg), below: periodTarget(avg) }] };
         }),
       ];
     });
@@ -236,12 +257,12 @@ export function buildTable(d: ReportData, p: Period, tab: Tab): Built {
   } else {
     head = ['พนักงาน', 'จำนวนวัน', ...colHead, 'เฉลี่ย'];
     firstNum = 1;
-    const ids = [...new Set(d.per.flatMap((e) => e.workerIds))];
+    const ids = [...new Set([...d.per, ...(d.perNotes ?? [])].flatMap((e) => e.workerIds))];
     body = ids.map((id) => ({ id, name: workerName(id), avg: personAverage(d.per, id) }))
       .sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1))
       .map(({ id, name, avg }) => ({ cells: [
         { text: name }, { text: String(d.per.filter((e) => e.workerIds.includes(id)).length), raw: d.per.filter((e) => e.workerIds.includes(id)).length },
-        ...cols.map((c) => cell(personAverage(inCol(c), id), c)), { ...cell(avg), below: periodTarget(avg) },
+        ...cols.map((c) => ({ ...cell(personAverage(inCol(c), id), c), note: noteText(c, (e, i) => e.workerIds[i] === id) })), { ...cell(avg), below: periodTarget(avg) },
       ] }));
   }
 

@@ -49,21 +49,21 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
 
   const loadMonth = useCallback(async (m: string) => {
     const from = `${m}-01`, to = `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
-    const [p, l] = await Promise.all([repo.getPerEntries(from, to), repo.getLotEntries(from, to)]);
+    const [p, l] = await Promise.all([repo.getPerDayRows(from, to), repo.getLotEntries(from, to)]);
     setRecorded(new Set([...p.map((e) => e.date), ...l.map((e) => e.date)]));
   }, [repo]);
 
   const load = useCallback(async (d: string) => {
     setBusy(true); setStatus('');
     const [ls, ws, per, lots, abs] = await Promise.all([
-      repo.listLines(), repo.listWorkers(), repo.getPerEntries(d, d), repo.getLotEntries(d, d), repo.getAbsences(d, d),
+      repo.listLines(), repo.listWorkers(), repo.getPerDayRows(d, d), repo.getLotEntries(d, d), repo.getAbsences(d, d),
     ]);
     const active = ls.filter((l) => l.active || per.some((p) => p.lineId === l.id));
     setLines(active);
     setWorkers(ws);
     setRows(Object.fromEntries(active.map((l) => {
       const e = per.find((p) => p.lineId === l.id);
-      return [l.id, e ? { workerIds: e.workerIds, per: String(e.per), notes: e.notes ?? [] } : { workerIds: l.defaultWorkerIds, per: '', notes: [] }];
+      return [l.id, e ? { workerIds: e.workerIds, per: e.per === null ? '' : String(e.per), notes: e.notes ?? [] } : { workerIds: l.defaultWorkerIds, per: '', notes: [] }];
     })));
     const le = lots[0];
     setLot(le ? { sent: String(le.sent), patrol: String(le.patrol), fg: String(le.fg) } : { sent: '', patrol: '', fg: '' });
@@ -89,11 +89,6 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
   const setAbs = (key: string, patch: Partial<Absence>) => { setAbsences((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x))); touch(); };
 
   const perInvalid = Object.values(rows).some((r) => bad(r.per));
-  /** A note is kept only with a % PER (a blank % PER means the line did not run). */
-  const noteWithoutPer = lines.filter((l) => {
-    const r = rows[l.id];
-    return r && parseNum(r.per) === null && r.notes.some((n, i) => n.trim() && r.workerIds[i]);
-  }).map((l) => l.code);
   const lotInvalid = bad(lot.sent) || bad(lot.patrol) || bad(lot.fg);
   const sent = parseNum(lot.sent), patrol = parseNum(lot.patrol), fg = parseNum(lot.fg);
   const lotOverflow = !lotInvalid && (patrol ?? 0) + (fg ?? 0) > (sent ?? 0) && (patrol ?? 0) + (fg ?? 0) > 0;
@@ -101,7 +96,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
   const lotBlank = sent === null && patrol === null && fg === null && items.length === 0 && !lotNote.trim();
   const absInvalid = absences.some((a) => !a.workerId);
   const absOtherBlank = absences.some((a) => a.reason === 'other' && !a.note.trim());
-  const canSave = !busy && !perInvalid && !noteWithoutPer.length && !lotInvalid && !lotOverflow && !absInvalid && !absOtherBlank && !uploading;
+  const canSave = !busy && !perInvalid && !lotInvalid && !lotOverflow && !absInvalid && !absOtherBlank && !uploading;
 
   const setters = useMemo(() => {
     const order: string[] = [];
@@ -221,7 +216,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
 
       <div className="entry-stack">
         <div className="panel">
-          <div className="panel-head"><h2>% PER</h2><span className="hint">เว้นว่าง = ไลน์ไม่ได้ผลิตวันนั้น · หมายเหตุแยกตามพนักงานแต่ละคน</span></div>
+          <div className="panel-head"><h2>% PER</h2><span className="hint">เว้นว่าง = ไลน์ไม่ได้ผลิตวันนั้น (ไม่นับในค่าเฉลี่ย) · หมายเหตุแยกตามพนักงานแต่ละคน บันทึกได้แม้ % PER ว่าง</span></div>
           <div className="tablewrap flat" style={{ boxShadow: 'none' }}>
             <table className="entry-per">
               <thead><tr><th>ไลน์</th><th>พนักงาน 1</th><th>พนักงาน 2</th><th className="num">% PER</th><th>หมายเหตุ พนักงาน 1</th><th>หมายเหตุ พนักงาน 2</th></tr></thead>
@@ -247,7 +242,6 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
             </table>
           </div>
           {perInvalid && <p className="error" role="alert">กรอกตัวเลข 0 ขึ้นไป</p>}
-          {!perInvalid && noteWithoutPer.length > 0 && <p className="error" role="alert">ไลน์ {noteWithoutPer.join(', ')} มีหมายเหตุแต่ยังไม่ได้กรอก % PER</p>}
         </div>
 
         <div className="entry-stack-rest">
