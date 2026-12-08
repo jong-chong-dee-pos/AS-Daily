@@ -37,6 +37,9 @@ jobs:
         run: npx vitest run
       - if: steps.ready.outputs.ok == 'true'
         run: npm run build
+        env:
+          # Address of NCR WEB (repository variable NCR_URL); empty hides the NCR card.
+          VITE_NCR_URL: ${{ vars.NCR_URL }}
       - if: steps.ready.outputs.ok == 'true'
         run: npx firebase deploy --only firestore:rules,hosting --project "${{ steps.ready.outputs.project }}" --non-interactive
       - if: steps.ready.outputs.ok == 'true'

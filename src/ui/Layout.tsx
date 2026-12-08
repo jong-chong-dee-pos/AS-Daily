@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { RequireArea, atLeast, useAuth } from '../auth/context';
-import { ACCESS_TH, AREAS, accessOf, areaById, inArea } from '../areas';
+import { ACCESS_TH, SHOWN_AREAS, accessOf, areaById, inArea } from '../areas';
 import type { AppUser, AreaAccess, AreaId } from '../types';
 
 type IconName = 'home' | 'per' | 'lot' | 'cost' | 'entry' | 'coin' | 'gear' | 'gauge' | 'table';
@@ -51,7 +51,7 @@ const PART_WAREHOUSE: Group[] = [
   ] },
   { title: 'ระบบ', items: [{ to: '/settings', label: 'ตั้งค่า', icon: 'gear', min: 'admin' }] },
 ];
-const MENUS: Record<AreaId, Group[]> = { assembly: ASSEMBLY, partWarehouse: PART_WAREHOUSE };
+const MENUS: Record<AreaId, Group[]> = { assembly: ASSEMBLY, partWarehouse: PART_WAREHOUSE, ncr: [] };
 const allowed = (user: AppUser | null, area: AreaId, min: Need) => {
   const a = accessOf(user, area);
   return min === 'admin' ? atLeast(user?.role, 'admin') : min === 'edit' ? a === 'edit' : a !== 'none';
@@ -126,13 +126,14 @@ export function AreaSwitcher({ current }: { current: AreaId }) {
       </button>
       {open && (
         <div className="area-menu" role="menu" aria-label="เปลี่ยนพื้นที่งาน">
-          {AREAS.map((a) => {
+          {SHOWN_AREAS.map((a) => {
             const why = note(a.ready, accessOf(user, a.id));
             if (why) return (
               <span key={a.id} className="area-item disabled" role="menuitem" aria-disabled="true">
                 <b>{a.label}</b><span className="soon">{why}</span>
               </span>
             );
+            if (a.url) return <a key={a.id} href={a.url} role="menuitem" className="area-item"><b>{a.label}</b></a>;
             return (
               <Link key={a.id} to={a.path} role="menuitem" className={`area-item${a.id === current ? ' current' : ''}`}
                 aria-current={a.id === current ? 'page' : undefined} onClick={() => setOpen(false)}>

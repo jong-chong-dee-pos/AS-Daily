@@ -396,7 +396,7 @@ export function UsersSection() {
   return (
     <CrudTable<UserRow>
       title="ผู้ใช้และสิทธิ์" popup rows={rows} getId={(u) => u.key} addLabel="เพิ่มผู้ใช้"
-      newRow={() => ({ key: newId('u'), uid: '', name: '', email: '', role: 'viewer', password: '', admin: false, areas: { assembly: 'view', partWarehouse: 'none' } })}
+      newRow={() => ({ key: newId('u'), uid: '', name: '', email: '', role: 'viewer', password: '', admin: false, areas: { assembly: 'view', partWarehouse: 'none', ncr: 'none' } })}
       validate={(u, all) => {
         if (!u.name.trim() || !/^\S+@\S+\.\S+$/.test(u.email.trim())) return 'กรอกชื่อและอีเมลให้ถูกต้อง';
         if (isNew(u) && u.password.length < 6) return 'รหัสผ่านอย่างน้อย 6 ตัวอักษร';
