@@ -1,7 +1,7 @@
 export type Role = 'admin' | 'editor' | 'viewer';
 
 /** A department with its own modules and data (see src/areas.ts). */
-export type AreaId = 'assembly' | 'partWarehouse';
+export type AreaId = 'assembly' | 'partWarehouse' | 'ncr';
 /** What a user may do in one work area. */
 export type AreaAccess = 'none' | 'view' | 'edit';
 

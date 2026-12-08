@@ -80,7 +80,7 @@ describe('Settings users', () => {
     fireEvent.change(screen.getByLabelText('รหัสผ่านเริ่มต้น'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /^บันทึก/ }));
     await waitFor(() => expect(repo.createUser).toHaveBeenCalledWith(
-      { name: 'สมชาย', email: 'som@x.com', role: 'viewer', areas: { assembly: 'view', partWarehouse: 'none' } }, '123456'));
+      { name: 'สมชาย', email: 'som@x.com', role: 'viewer', areas: { assembly: 'view', partWarehouse: 'none', ncr: 'none' } }, '123456'));
   });
   it('shows today\'s access per work area, and saves a change with the matching role', async () => {
     const repo = fakeRepo({});
@@ -96,11 +96,13 @@ describe('Settings users', () => {
     const asm = await screen.findByLabelText('สิทธิ์ Assembly ผู้ดู');
     expect(asm).toHaveValue('view'); // no per-area entry yet: follows the old role
     expect(screen.getByLabelText('สิทธิ์ Part Warehouse ผู้ดู')).toHaveValue('none');
+    expect(screen.getByLabelText('สิทธิ์ NCR ผู้ดู')).toHaveValue('none'); // NCR WEB starts closed
     expect(screen.queryByLabelText('สิทธิ์ Assembly แอดมิน')).toBeNull(); // admins have every right
     fireEvent.change(asm, { target: { value: 'edit' } });
+    fireEvent.change(screen.getByLabelText('สิทธิ์ NCR ผู้ดู'), { target: { value: 'edit' } });
     fireEvent.click(screen.getByRole('button', { name: /^บันทึก/ }));
     await waitFor(() => expect(repo.saveUser).toHaveBeenCalledWith(
-      { uid: 'v1', name: 'ผู้ดู', email: 'v@x.com', role: 'editor', areas: { assembly: 'edit', partWarehouse: 'none' } }));
+      { uid: 'v1', name: 'ผู้ดู', email: 'v@x.com', role: 'editor', areas: { assembly: 'edit', partWarehouse: 'none', ncr: 'edit' } }));
   });
   it('an admin cannot take away their own admin right', async () => {
     const repo = fakeRepo({});

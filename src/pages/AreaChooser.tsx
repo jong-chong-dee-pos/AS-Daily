@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { atLeast, useAuth } from '../auth/context';
-import { AREAS, accessOf, ap } from '../areas';
+import { SHOWN_AREAS, accessOf, ap } from '../areas';
 import type { AreaId } from '../types';
 import assemblyArt from '../assets/area-assembly.webp';
 import warehouseArt from '../assets/area-warehouse.webp';
@@ -36,7 +36,7 @@ export function AreaChooser({ manageUsers = true }: { manageUsers?: boolean }) {
         <h1>เลือกพื้นที่งาน</h1>
         <p className="muted">เลือกพื้นที่งานที่ต้องการดูหรือกรอกข้อมูล เปลี่ยนได้ทุกเมื่อจากปุ่มพื้นที่งานด้านบนของทุกหน้า</p>
         <div className="area-cards">
-          {AREAS.map((a) => {
+          {SHOWN_AREAS.map((a) => {
             const access = accessOf(user, a.id);
             const art = ART[a.id];
             const body = (
@@ -54,7 +54,8 @@ export function AreaChooser({ manageUsers = true }: { manageUsers?: boolean }) {
                 </span>
               </>
             );
-            return a.ready && access !== 'none'
+            if (a.url && access !== 'none') return <a key={a.id} href={a.url} className={`area-card area-${a.id}`}>{body}</a>;
+            return a.ready && access !== 'none' && !a.url
               ? <Link key={a.id} to={a.path} className={`area-card area-${a.id}`}>{body}</Link>
               : <div key={a.id} className={`area-card area-${a.id} disabled`} aria-disabled="true">{body}</div>;
           })}

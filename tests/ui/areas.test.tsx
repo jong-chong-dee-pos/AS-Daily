@@ -42,6 +42,10 @@ describe('access per work area', () => {
     expect(roleFor(false, { assembly: 'view', partWarehouse: 'edit' })).toBe('editor');
     expect(roleFor(false, { assembly: 'view', partWarehouse: 'none' })).toBe('viewer');
   });
+  it('NCR starts closed and follows its own entry', () => {
+    expect(accessOf(U('editor'), 'ncr')).toBe('none');
+    expect(accessOf(U('viewer', { ncr: 'edit' }), 'ncr')).toBe('edit');
+  });
   it('ap() puts a path under Assembly', () => {
     expect(ap('/')).toBe('/assembly');
     expect(ap('/entry/cost?m=2026-11')).toBe('/assembly/entry/cost?m=2026-11');
