@@ -30,7 +30,8 @@ export function PwChart({ title, sub, data, stack, bars, lines = [], labelKey, d
 }) {
   const narrow = useNarrow();
   const series = [...(stack ?? []), ...(bars ?? [])];
-  const hasData = data.some((p) => series.some((s) => num(p[s.key])));
+  // A chart of lines only (no bars) has data when any line does; otherwise the bars decide.
+  const hasData = data.some((p) => (series.length ? series : lines).some((s) => num(p[s.key])));
   const crowded = narrow && data.length > 8;
   const f = (v: number) => `${fmtNum(v, digits)}${unit}`;
   const marks = judged
@@ -59,7 +60,7 @@ export function PwChart({ title, sub, data, stack, bars, lines = [], labelKey, d
           <ComposedChart data={data} margin={{ top: (bars && bars.length > 1) || (labelKey && upright) ? 56 : 26, right: 12, left: 0, bottom: 0 }} barGap={3} barCategoryGap={bars && bars.length > 1 ? '20%' : '30%'}>
             <CartesianGrid stroke="#eeedf6" strokeDasharray="4 4" vertical={false} />
             <XAxis dataKey="name" tick={<Tick noted={noted} />} height={(twoLine ? 40 : 30) + (noted.size ? 8 : 0)} axisLine={{ stroke: '#dcdaea' }} tickLine={false} interval={xInterval ?? (crowded ? Math.ceil(data.length / 6) - 1 : 0)} />
-            <YAxis tick={AXIS} axisLine={false} tickLine={false} width={48} domain={[0, 'auto']} tickFormatter={(v: number) => (v === 0 ? '0' : fmtNum(v, digits && v < 1 ? digits : 0))} />
+            <YAxis tick={AXIS} axisLine={false} tickLine={false} width={48} domain={[0, 'auto']} tickFormatter={(v: number) => (v === 0 ? '0' : fmtNum(v, digits && !Number.isInteger(v) ? digits : 0))} />
             <Tooltip cursor={{ fill: 'rgba(108,92,231,.06)' }} content={<NoteTip fmt={f} keys={notes} extra={extra as ((p: { name: string }) => string[]) | undefined} />} />
             {refLine && <ReferenceLine y={refLine.y} stroke={refLine.color} strokeWidth={2} strokeDasharray="6 4" />}
             {(stack ?? []).map((s, i) => (
