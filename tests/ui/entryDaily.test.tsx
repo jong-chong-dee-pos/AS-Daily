@@ -161,4 +161,34 @@ describe('EntryDaily', () => {
     render(<RepoContext.Provider value={repo}><EntryDaily initialDate="2026-11-05" /></RepoContext.Provider>);
     await waitFor(() => expect(screen.getByLabelText('หมายเหตุ Lot out')).toHaveValue('งานด่วน'));
   });
+  it('records OT hours per worker next to % PER, decimals allowed, blank when none', async () => {
+    const repo = setup('2026-11-04');
+    await waitFor(() => screen.getByLabelText('OT SL1 พนักงาน 1'));
+    expect(screen.getByLabelText('OT SL1 พนักงาน 2')).toBeDisabled();
+    const head = [...document.querySelectorAll('.entry-per thead th')].map((t) => t.textContent);
+    expect(head.indexOf('OT พนักงาน 1ชม.')).toBe(head.indexOf('% PER') + 1);
+    expect(head.indexOf('OT พนักงาน 2ชม.')).toBe(head.indexOf('% PER') + 2);
+    expect(head.indexOf('หมายเหตุ พนักงาน 1')).toBe(head.indexOf('% PER') + 3);
+    fireEvent.change(screen.getByLabelText('OT SL1 พนักงาน 1'), { target: { value: '30' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('OT กรอกเป็นชั่วโมง 0–24');
+    expect(screen.getByRole('button', { name: 'บันทึก' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('OT SL1 พนักงาน 1'), { target: { value: '1.5' } });
+    fireEvent.change(screen.getAllByLabelText('พนักงาน 2')[1], { target: { value: 'w3' } });
+    fireEvent.change(screen.getByLabelText('OT SL2 พนักงาน 2'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(repo.savePerDay).toHaveBeenCalled());
+    expect(repo.savePerDay).toHaveBeenCalledWith('2026-11-04', [
+      { date: '2026-11-04', lineId: 'sl1', workerIds: ['w1'], per: null, ot: [1.5] },
+      { date: '2026-11-04', lineId: 'sl2', workerIds: ['w2', 'w3'], per: null, ot: [null, 2] },
+    ]);
+  });
+  it('loads saved OT and clears it when the worker is changed', async () => {
+    const repo = fakeRepo({ ...data, per: [{ date: '2026-11-03', lineId: 'sl1', workerIds: ['w1', 'w3'], per: 120, ot: [2, 0.5] }] });
+    render(<RepoContext.Provider value={repo}><EntryDaily initialDate="2026-11-03" /></RepoContext.Provider>);
+    await waitFor(() => expect(screen.getByLabelText('OT SL1 พนักงาน 1')).toHaveValue('2'));
+    expect(screen.getByLabelText('OT SL1 พนักงาน 2')).toHaveValue('0.5');
+    fireEvent.change(screen.getAllByLabelText('พนักงาน 2')[0], { target: { value: 'w2' } });
+    expect(screen.getByLabelText('OT SL1 พนักงาน 2')).toHaveValue('');
+    expect(screen.getByLabelText('OT SL1 พนักงาน 1')).toHaveValue('2');
+  });
 });

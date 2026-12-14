@@ -50,6 +50,8 @@ export interface PerEntry {
   per: number;
   /** Note for each worker, same order as workerIds (absent when none was written). */
   notes?: string[];
+  /** OT hours for each worker, same order as workerIds (null = no OT; absent when nobody has OT). */
+  ot?: (number | null)[];
 }
 
 export interface LotEntry {

@@ -7,8 +7,8 @@ import { daysInMonth } from '../calc/period';
 import { fmtDate, fmtMonth, todayIso } from '../ui/format';
 import { NextDay, NumInput, useEnterMovesDown, useUnsavedGuard } from '../ui/entryKit';
 
-/** One line on one day: up to two workers, the line's % PER, and a note per worker. */
-interface Row { workerIds: string[]; per: string; notes: string[] }
+/** One line on one day: up to two workers, the line's % PER, and OT hours and a note per worker. */
+interface Row { workerIds: string[]; per: string; notes: string[]; ot: string[] }
 
 /** "" → null (blank day), valid number ≥ 0 → number, anything else → NaN. */
 export function parseNum(s: string): number | null {
@@ -18,6 +18,8 @@ export function parseNum(s: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : NaN;
 }
 const bad = (s: string) => Number.isNaN(parseNum(s));
+/** OT hours: blank, or 0–24 (decimals allowed, e.g. 1.5). */
+const badOt = (s: string) => { const n = parseNum(s); return Number.isNaN(n) || (n !== null && n > 24); };
 const newKey = () => `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const WEEKDAY = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const REASON_HINT: Partial<Record<AbsenceReason, string>> = {
@@ -63,7 +65,9 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
     setWorkers(ws);
     setRows(Object.fromEntries(active.map((l) => {
       const e = per.find((p) => p.lineId === l.id);
-      return [l.id, e ? { workerIds: e.workerIds, per: e.per === null ? '' : String(e.per), notes: e.notes ?? [] } : { workerIds: l.defaultWorkerIds, per: '', notes: [] }];
+      return [l.id, e
+        ? { workerIds: e.workerIds, per: e.per === null ? '' : String(e.per), notes: e.notes ?? [], ot: (e.ot ?? []).map((h) => (h === null ? '' : String(h))) }
+        : { workerIds: l.defaultWorkerIds, per: '', notes: [], ot: [] }];
     })));
     const le = lots[0];
     setLot(le ? { sent: String(le.sent), patrol: String(le.patrol), fg: String(le.fg) } : { sent: '', patrol: '', fg: '' });
@@ -89,6 +93,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
   const setAbs = (key: string, patch: Partial<Absence>) => { setAbsences((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x))); touch(); };
 
   const perInvalid = Object.values(rows).some((r) => bad(r.per));
+  const otInvalid = Object.values(rows).some((r) => r.workerIds.some((id, i) => id && badOt(r.ot?.[i] ?? '')));
   const lotInvalid = bad(lot.sent) || bad(lot.patrol) || bad(lot.fg);
   const sent = parseNum(lot.sent), patrol = parseNum(lot.patrol), fg = parseNum(lot.fg);
   const lotOverflow = !lotInvalid && (patrol ?? 0) + (fg ?? 0) > (sent ?? 0) && (patrol ?? 0) + (fg ?? 0) > 0;
@@ -96,7 +101,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
   const lotBlank = sent === null && patrol === null && fg === null && items.length === 0 && !lotNote.trim();
   const absInvalid = absences.some((a) => !a.workerId);
   const absOtherBlank = absences.some((a) => a.reason === 'other' && !a.note.trim());
-  const canSave = !busy && !perInvalid && !lotInvalid && !lotOverflow && !absInvalid && !absOtherBlank && !uploading;
+  const canSave = !busy && !perInvalid && !otInvalid && !lotInvalid && !lotOverflow && !absInvalid && !absOtherBlank && !uploading;
 
   const setters = useMemo(() => {
     const order: string[] = [];
@@ -111,11 +116,12 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
     try {
       await repo.savePerDay(date, lines.map((l) => {
         const r = rows[l.id];
-        // Keep each note with its worker; an empty worker slot drops its note too.
-        const pairs = r.workerIds.map((id, i) => [id, (r.notes[i] ?? '').trim()] as const).filter(([id]) => id);
+        // Keep each note and OT with its worker; an empty worker slot drops them too.
+        const pairs = r.workerIds.map((id, i) => [id, (r.notes[i] ?? '').trim(), parseNum(r.ot?.[i] ?? '')] as const).filter(([id]) => id);
         return {
           date, lineId: l.id, workerIds: pairs.map(([id]) => id), per: parseNum(r.per),
           ...(pairs.some(([, n]) => n) ? { notes: pairs.map(([, n]) => n) } : {}),
+          ...(pairs.some(([, , h]) => h !== null) ? { ot: pairs.map(([, , h]) => h) } : {}),
         };
       }));
       const cleanItems = items.map((i) => ({ ...i, partNo: i.partNo.trim(), product: (i.product ?? '').trim(), note: i.note.trim() }));
@@ -163,6 +169,18 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
     );
   };
 
+  const otInput = (l: Line, idx: number) => {
+    const r = rows[l.id];
+    const who = r?.workerIds[idx];
+    const v = who ? r.ot?.[idx] ?? '' : '';
+    return (
+      <NumInput id={`ot-${l.id}-${idx}`} aria-label={`OT ${l.code} พนักงาน ${idx + 1}`} inputMode="decimal" disabled={!who}
+        title={who ? `OT (ชม.) ${workerLabel(workers, who)}` : 'ยังไม่ได้เลือกพนักงาน'}
+        className={`ot-input ${badOt(v) ? 'invalid' : ''}`} value={v}
+        onChange={(e) => { const ot = [...(r.ot ?? [])]; ot[idx] = e.target.value; setRow(l.id, { ot }); }} />
+    );
+  };
+
   const workerSelect = (lineId: string, idx: number) => {
     const ids = rows[lineId]?.workerIds ?? [];
     return (
@@ -170,9 +188,11 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
         onChange={(e) => {
           const next = [...ids]; next[idx] = e.target.value;
           const notes = [...(rows[lineId]?.notes ?? [])];
-          // Slot 1 always exists. A note belongs to its person: changing or clearing the person clears it.
+          const ot = [...(rows[lineId]?.ot ?? [])];
+          // Slot 1 always exists. A note and OT belong to their person: changing or clearing the person clears them.
           const keep = [0, 1].filter((i) => next[i] || i === 0);
-          setRow(lineId, { workerIds: keep.map((i) => next[i] ?? '').slice(0, 2), notes: keep.map((i) => (next[i] && next[i] === ids[i] ? notes[i] ?? '' : '')) });
+          const same = (i: number) => next[i] && next[i] === ids[i];
+          setRow(lineId, { workerIds: keep.map((i) => next[i] ?? '').slice(0, 2), notes: keep.map((i) => (same(i) ? notes[i] ?? '' : '')), ot: keep.map((i) => (same(i) ? ot[i] ?? '' : '')) });
         }}>
         <option value="">{idx === 0 ? '— เลือก —' : '—'}</option>
         {workerOptions(ids[idx])}
@@ -216,13 +236,13 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
 
       <div className="entry-stack">
         <div className="panel">
-          <div className="panel-head"><h2>% PER</h2><span className="hint">เว้นว่าง = ไลน์ไม่ได้ผลิตวันนั้น (ไม่นับในค่าเฉลี่ย) · หมายเหตุแยกตามพนักงานแต่ละคน บันทึกได้แม้ % PER ว่าง</span></div>
+          <div className="panel-head"><h2>% PER</h2><span className="hint">เว้นว่าง = ไลน์ไม่ได้ผลิตวันนั้น (ไม่นับในค่าเฉลี่ย) · OT (ชม.) และหมายเหตุแยกตามพนักงานแต่ละคน บันทึกได้แม้ % PER ว่าง · ไม่มี OT เว้นว่าง</span></div>
           <div className="tablewrap flat" style={{ boxShadow: 'none' }}>
             <table className="entry-per">
-              <thead><tr><th>ไลน์</th><th>พนักงาน 1</th><th>พนักงาน 2</th><th className="num">% PER</th><th>หมายเหตุ พนักงาน 1</th><th>หมายเหตุ พนักงาน 2</th></tr></thead>
+              <thead><tr><th>ไลน์</th><th>พนักงาน 1</th><th>พนักงาน 2</th><th className="num">% PER</th><th className="num">OT พนักงาน 1<small>ชม.</small></th><th className="num">OT พนักงาน 2<small>ชม.</small></th><th>หมายเหตุ พนักงาน 1</th><th>หมายเหตุ พนักงาน 2</th></tr></thead>
               <tbody>
                 {setters.map((s) => [
-                  <tr key={`g-${s}`} className="group"><td colSpan={6}>Setter: {s || 'ยังไม่ได้กำหนด'}</td></tr>,
+                  <tr key={`g-${s}`} className="group"><td colSpan={8}>Setter: {s || 'ยังไม่ได้กำหนด'}</td></tr>,
                   ...lines.filter((l) => l.setter === s).map((l) => (
                     <tr key={l.id}>
                       <td><b>{l.code}</b></td>
@@ -233,6 +253,8 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
                           className={bad(rows[l.id]?.per ?? '') ? 'invalid' : ''}
                           value={rows[l.id]?.per ?? ''} onChange={(e) => setRow(l.id, { per: e.target.value })} />
                       </td>
+                      <td className="num">{otInput(l, 0)}</td>
+                      <td className="num">{otInput(l, 1)}</td>
                       <td>{noteInput(l, 0)}</td>
                       <td>{noteInput(l, 1)}</td>
                     </tr>
@@ -242,6 +264,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
             </table>
           </div>
           {perInvalid && <p className="error" role="alert">กรอกตัวเลข 0 ขึ้นไป</p>}
+          {otInvalid && <p className="error" role="alert">OT กรอกเป็นชั่วโมง 0–24 (ทศนิยมได้ เช่น 1.5)</p>}
         </div>
 
         <div className="entry-stack-rest">

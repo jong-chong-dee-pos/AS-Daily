@@ -150,6 +150,27 @@ describe('artifact repo', () => {
     expect(per.find((e) => e.lineId === 'sl1')!.notes).toBeUndefined();
   });
 
+  it('keeps OT hours with their worker, also on a line with a blank % PER, and when ids change', async () => {
+    const { db, store } = memDb();
+    const r = makeArtifactRepo(db);
+    await r.savePerDay('2026-11-02', [
+      { date: '2026-11-02', lineId: 'sl1', workerIds: ['w1', 'w2'], per: 120, ot: [null, 1.5] },
+      { date: '2026-11-02', lineId: 'sl2', workerIds: ['w3'], per: null, ot: [2] },
+      { date: '2026-11-02', lineId: 'sl3', workerIds: ['w4'], per: null, ot: [null] },
+    ]);
+    const doc = store.get('perMonth/2026-11') as { entries: Record<string, unknown> };
+    expect(doc.entries['2026-11-02_sl1']).toEqual({ workerIds: ['w1', 'w2'], per: 120, ot: [null, 1.5] });
+    expect(doc.entries['2026-11-02_sl2']).toEqual({ workerIds: ['w3'], ot: [2] });
+    expect(doc.entries['2026-11-02_sl3']).toBeUndefined();
+    expect(await r.getPerEntries('2026-11-01', '2026-11-30')).toEqual([{ date: '2026-11-02', lineId: 'sl1', workerIds: ['w1', 'w2'], per: 120, ot: [null, 1.5] }]);
+    expect((await r.getPerDayRows('2026-11-02', '2026-11-02')).find((e) => e.lineId === 'sl2')).toEqual({ date: '2026-11-02', lineId: 'sl2', workerIds: ['w3'], per: null, ot: [2] });
+    await r.replaceWorker('w1', null);
+    expect((await r.getPerEntries('2026-11-02', '2026-11-02'))[0]).toMatchObject({ workerIds: ['w2'], ot: [1.5] });
+    await r.replaceWorker('w3', 'w2');
+    await r.replaceWorker('w2', null);
+    expect(await r.getPerDayRows('2026-11-02', '2026-11-02')).toEqual([{ date: '2026-11-02', lineId: 'sl1', workerIds: [], per: 120 }]);
+  });
+
   it('an uploaded %OTD month replaces only that month; history fills only empty months', async () => {
     const { db } = memDb();
     const r = makeArtifactRepo(db);
