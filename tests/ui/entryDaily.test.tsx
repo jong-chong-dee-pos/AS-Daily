@@ -166,8 +166,8 @@ describe('EntryDaily', () => {
     await waitFor(() => screen.getByLabelText('OT SL1 พนักงาน 1'));
     expect(screen.getByLabelText('OT SL1 พนักงาน 2')).toBeDisabled();
     const head = [...document.querySelectorAll('.entry-per thead th')].map((t) => t.textContent);
-    expect(head.indexOf('OT พนักงาน 1ชม.')).toBe(head.indexOf('% PER') + 1);
-    expect(head.indexOf('OT พนักงาน 2ชม.')).toBe(head.indexOf('% PER') + 2);
+    expect(head.indexOf('OT พนักงาน 1')).toBe(head.indexOf('% PER') + 1);
+    expect(head.indexOf('OT พนักงาน 2')).toBe(head.indexOf('% PER') + 2);
     expect(head.indexOf('หมายเหตุ พนักงาน 1')).toBe(head.indexOf('% PER') + 3);
     fireEvent.change(screen.getByLabelText('OT SL1 พนักงาน 1'), { target: { value: '30' } });
     expect(screen.getByRole('alert')).toHaveTextContent('OT กรอกเป็นชั่วโมง 0–24');

@@ -174,7 +174,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
     const who = r?.workerIds[idx];
     const v = who ? r.ot?.[idx] ?? '' : '';
     return (
-      <NumInput id={`ot-${l.id}-${idx}`} aria-label={`OT ${l.code} พนักงาน ${idx + 1}`} inputMode="decimal" disabled={!who}
+      <NumInput id={`ot-${l.id}-${idx}`} aria-label={`OT ${l.code} พนักงาน ${idx + 1}`} inputMode="decimal" disabled={!who} placeholder={who ? 'ชม.' : ''}
         title={who ? `OT (ชม.) ${workerLabel(workers, who)}` : 'ยังไม่ได้เลือกพนักงาน'}
         className={`ot-input ${badOt(v) ? 'invalid' : ''}`} value={v}
         onChange={(e) => { const ot = [...(r.ot ?? [])]; ot[idx] = e.target.value; setRow(l.id, { ot }); }} />
@@ -239,7 +239,7 @@ export function EntryDaily({ initialDate }: { initialDate?: string }) {
           <div className="panel-head"><h2>% PER</h2><span className="hint">เว้นว่าง = ไลน์ไม่ได้ผลิตวันนั้น (ไม่นับในค่าเฉลี่ย) · OT (ชม.) และหมายเหตุแยกตามพนักงานแต่ละคน บันทึกได้แม้ % PER ว่าง · ไม่มี OT เว้นว่าง</span></div>
           <div className="tablewrap flat" style={{ boxShadow: 'none' }}>
             <table className="entry-per">
-              <thead><tr><th>ไลน์</th><th>พนักงาน 1</th><th>พนักงาน 2</th><th className="num">% PER</th><th className="num">OT พนักงาน 1<small>ชม.</small></th><th className="num">OT พนักงาน 2<small>ชม.</small></th><th>หมายเหตุ พนักงาน 1</th><th>หมายเหตุ พนักงาน 2</th></tr></thead>
+              <thead><tr><th>ไลน์</th><th>พนักงาน 1</th><th>พนักงาน 2</th><th className="num">% PER</th><th className="num" title="OT (ชั่วโมง)">OT พนักงาน 1</th><th className="num" title="OT (ชั่วโมง)">OT พนักงาน 2</th><th>หมายเหตุ พนักงาน 1</th><th>หมายเหตุ พนักงาน 2</th></tr></thead>
               <tbody>
                 {setters.map((s) => [
                   <tr key={`g-${s}`} className="group"><td colSpan={8}>Setter: {s || 'ยังไม่ได้กำหนด'}</td></tr>,
