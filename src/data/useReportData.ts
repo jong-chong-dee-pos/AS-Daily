@@ -9,6 +9,8 @@ export interface ReportData {
   lines: Line[]; workers: Worker[]; per: PerEntry[]; lot: LotEntry[]; cost: CostMonth[];
   /** Every %PER row that carries a per-worker note, including rows with a blank % PER (not averaged). */
   perNotes?: PerDayRow[];
+  /** Every %PER row that carries OT hours, including rows with a blank % PER. */
+  perOt?: PerDayRow[];
   targets: Target[]; summaries: MonthlySummary[];
   /** Admin-chosen names for the two targets. */
   labels?: TargetLabels;
@@ -45,7 +47,8 @@ export function useReportData(p: Period): { data: ReportData | null; error: stri
     ]).then(([lines, workers, perRows, lot, cost, targets, summaries, pLot, pSum, pYear, p2Year, labels, ops, otd]) => {
       const per = perRows.filter((e): e is PerEntry => typeof e.per === 'number');
       const perNotes = perRows.filter((e) => e.notes?.some((n) => n.trim()));
-      if (live) setData({ lines, workers, per, perNotes, lot, cost, targets, summaries, labels: { ...DEFAULT_TARGET_LABELS, ...(labels ?? {}) },
+      const perOt = perRows.filter((e) => e.ot?.some((h) => typeof h === 'number'));
+      if (live) setData({ lines, workers, per, perNotes, perOt, lot, cost, targets, summaries, labels: { ...DEFAULT_TARGET_LABELS, ...(labels ?? {}) },
         prevYear: { lot: pLot, summaries: pSum, yearSummary: pYear[0] ?? null }, prev2Year: p2Year[0] ?? null, ops, otd });
     }).catch(() => live && setError('โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชหน้า'));
     return () => { live = false; };

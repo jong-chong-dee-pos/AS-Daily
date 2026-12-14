@@ -71,19 +71,22 @@ export function makeArtifactRepo(db: ArtifactDb, uploadImage?: (f: Blob) => Prom
       const docs = await Promise.all(monthKeys(from, to).map((m) => read<PerMonthDoc>(`perMonth/${m}`)));
       return docs.flatMap((d) => Object.entries(d.entries ?? {}).map(([k, v]) => {
         const [date, lineId] = [k.slice(0, 10), k.slice(11)];
-        return { date, lineId, workerIds: v.workerIds ?? [], per: typeof v.per === 'number' ? v.per : null, ...(v.notes?.some(Boolean) ? { notes: v.notes } : {}) };
-      })).filter((e) => e.date >= from && e.date <= to && (e.per !== null || e.notes))
+        const ot = (v.ot ?? []).map((h) => (typeof h === 'number' ? h : null));
+        return { date, lineId, workerIds: v.workerIds ?? [], per: typeof v.per === 'number' ? v.per : null, ...(v.notes?.some(Boolean) ? { notes: v.notes } : {}),
+          ...(ot.some((h) => h !== null) ? { ot } : {}) };
+      })).filter((e) => e.date >= from && e.date <= to && (e.per !== null || e.notes || e.ot))
         .sort((a, b) => a.date.localeCompare(b.date));
     },
-    /** A blank % PER with a note keeps the note (no per field); a blank % PER without one removes the row. */
+    /** A blank % PER with a note or OT keeps them (no per field); a blank % PER without either removes the row. */
     async savePerDay(date: string, rows: PerDayRow[]) {
       const path = `perMonth/${date.slice(0, 7)}`;
       const entries = { ...(await read<PerMonthDoc>(path)).entries };
       for (const r of rows) {
         const k = `${date}_${r.lineId}`;
         const notes = r.notes?.some((n) => n.trim()) ? { notes: r.workerIds.map((_, i) => (r.notes![i] ?? '').trim()) } : null;
-        if (r.per === null && !notes) delete entries[k];
-        else entries[k] = { workerIds: r.workerIds, ...(r.per !== null ? { per: r.per } : {}), ...(notes ?? {}) };
+        const ot = r.ot?.some((h) => typeof h === 'number') ? { ot: r.workerIds.map((_, i) => (typeof r.ot![i] === 'number' ? r.ot![i] : null)) } : null;
+        if (r.per === null && !notes && !ot) delete entries[k];
+        else entries[k] = { workerIds: r.workerIds, ...(r.per !== null ? { per: r.per } : {}), ...(notes ?? {}), ...(ot ?? {}) };
       }
       await db.doc(path).set({ entries, ...stamp() });
     },
@@ -148,17 +151,22 @@ export function makeArtifactRepo(db: ArtifactDb, uploadImage?: (f: Blob) => Prom
         let changed = false;
         for (const [k, v] of Object.entries(entries)) {
           if (!(v.workerIds ?? []).includes(from)) continue;
-          // Keep each note with its worker while ids are swapped, merged or dropped.
-          const pairs: [string, string][] = [];
+          // Keep each note and OT with its worker while ids are swapped, merged or dropped.
+          const pairs: [string, string, number | null][] = [];
           v.workerIds.forEach((id, i) => {
             const nid = id === from ? to : id;
             const note = v.notes?.[i] ?? '';
+            const ot = typeof v.ot?.[i] === 'number' ? v.ot[i] : null;
             if (!nid) return;
             const have = pairs.find((p) => p[0] === nid);
-            if (have) { if (note && !have[1]) have[1] = note; } else pairs.push([nid, note]);
+            if (have) {
+              if (note && !have[1]) have[1] = note;
+              if (ot !== null) have[2] = (have[2] ?? 0) + ot;
+            } else pairs.push([nid, note, ot]);
           });
-          const { notes: _old, ...rest } = v;
-          entries[k] = { ...rest, workerIds: pairs.map((p) => p[0]), ...(pairs.some((p) => p[1]) ? { notes: pairs.map((p) => p[1]) } : {}) };
+          const { notes: _old, ot: _oldOt, ...rest } = v;
+          entries[k] = { ...rest, workerIds: pairs.map((p) => p[0]), ...(pairs.some((p) => p[1]) ? { notes: pairs.map((p) => p[1]) } : {}),
+            ...(pairs.some((p) => p[2] !== null) ? { ot: pairs.map((p) => p[2]) } : {}) };
           changed = true;
         }
         if (changed) { await db.doc(`perMonth/${d.id}`).set({ entries, ...stamp() }); n++; }

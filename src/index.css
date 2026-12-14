@@ -416,7 +416,10 @@ a.area-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .entry-per th:nth-child(4) { width: 100px; }
 .entry-per td select { width: 100%; max-width: 220px; }
 .entry-per td input.note-input { min-width: 170px; }
-.entry-per td input.note-input:disabled { background: var(--base); border-style: dashed; }
+.entry-per td input.note-input:disabled, .entry-per td input.ot-input:disabled { background: var(--base); border-style: dashed; }
+.entry-per th:nth-child(5), .entry-per th:nth-child(6) { width: 92px; }
+.entry-per td input.ot-input { width: 76px; }
+.entry-per th:nth-child(5), .entry-per th:nth-child(6) { white-space: normal; line-height: 1.25; }
 .entry-per td:first-child { white-space: nowrap; }
 .entry-stack-rest .lot-counts { width: auto; }
 .entry-stack-rest .lot-counts td input { width: 120px; }
@@ -491,12 +494,16 @@ a.area-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .pw-missing input:not([inputmode]) { width: 100%; min-width: 140px; text-align: left; }
 .pw-plan-table tr.current td { background: var(--accent-soft); }
 
-/* The daily %PER table fits beside the sidebar on a laptop: narrower pickers, note column kept on screen. */
-@media (max-width: 1280px) and (min-width: 861px) {
+/* The daily %PER table (with its OT columns) fits beside the sidebar on a laptop up to 1536px wide: narrower pickers, note columns kept on screen. */
+@media (max-width: 1536px) and (min-width: 861px) {
   .entry-per { min-width: 0; }
   .entry-per th:nth-child(2), .entry-per th:nth-child(3) { width: auto; }
-  .entry-per td select { min-width: 120px; max-width: 160px; }
+  .entry-per td select { min-width: 110px; max-width: 160px; }
   .entry-per td input.note-input { min-width: 110px; }
+  .entry-per th:nth-child(5), .entry-per th:nth-child(6) { width: 76px; }
+  .entry-per td input.ot-input { width: 64px; }
+  .entry-per th, .entry-per td { padding-left: 10px; padding-right: 10px; }
+  .entry-per th:nth-child(4) { width: 84px; }
 }
 
 /* Touch screens: every control is at least 44px tall so a finger hits it (desktop keeps the compact sizes). */

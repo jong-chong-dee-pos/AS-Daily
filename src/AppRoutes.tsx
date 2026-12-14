@@ -11,6 +11,7 @@ import { EntryDaily } from './pages/EntryDaily';
 import { EntryCost } from './pages/EntryCost';
 import { EntryProd } from './pages/EntryProd';
 import { ReportProd } from './pages/ReportProd';
+import { ReportOt } from './pages/ReportOt';
 import { Settings } from './pages/Settings';
 import { PwDashboard } from './pages/pw/PwDashboard';
 import { PwEntryDaily } from './pages/pw/PwEntryDaily';
@@ -32,6 +33,7 @@ export function AppRoutes({ manageUsers = true }: { manageUsers?: boolean }) {
         <Route path="report/lot/fg" element={<LotFgDetail />} />
         <Route path="report/cost" element={<ReportCost />} />
         <Route path="report/productivity" element={<ReportProd />} />
+        <Route path="report/ot" element={<ReportOt />} />
         <Route path="entry/daily" element={<RequireArea area="assembly" min="edit"><EntryDailyRoute /></RequireArea>} />
         <Route path="entry/cost" element={<RequireArea area="assembly" min="edit"><EntryCostRoute /></RequireArea>} />
         <Route path="entry/productivity" element={<RequireArea area="assembly" min="edit"><EntryProdRoute /></RequireArea>} />
