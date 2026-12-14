@@ -8,6 +8,8 @@ import type { ReportData } from '../../src/data/useReportData';
 import { RepoContext } from '../../src/data/RepoContext';
 import { fakeRepo, L } from './fakeRepo';
 
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+
 const workers = [{ id: 'w1', name: 'สมชาย', active: true }, { id: 'w2', name: 'สมหญิง', active: true }, { id: 'w3', name: 'สมศรี', active: false }];
 const rows = [
   { date: '2026-11-02', lineId: 'sl1', workerIds: ['w1', 'w2'], per: 120, ot: [1.5, null] },
@@ -56,5 +58,26 @@ describe('buildOtReport', () => {
     await waitFor(() => screen.getByText('สรุป OT รายคน'));
     expect(screen.getAllByText('สมชาย').length).toBeGreaterThan(0);
     expect(screen.getByText('รวม 3 คน')).toBeTruthy();
+  });
+});
+
+describe('OT monthly chart by U-Line', () => {
+  it('sums each line per month, lists only lines with OT, and all lines together', async () => {
+    const { otMonthByLine, otMonthSeries } = await import('../../src/pages/ReportOt');
+    const m = otMonthByLine(base, 2026);
+    expect(m.lines.map((l) => l.code)).toEqual(['SL1', 'SL2']);
+    expect(m.byLine.sl1[10]).toBe(3.8);
+    expect(m.byLine.sl2[9]).toBe(4);
+    expect(m.byLine.sl2[10]).toBe(4);
+    expect(m.all[10]).toBe(7.8);
+    expect(m.all[0]).toBeNull();
+    const all = otMonthSeries(m, '');
+    expect(all).toHaveLength(12);
+    expect(all[10]).toMatchObject({ name: 'Nov', ot: 7.8 });
+    expect(otMonthSeries(m, 'sl1')[9].ot).toBeNull();
+    const r = buildOtReport(base, { kind: 'year', year: 2026 }, m);
+    const sheet = r.sheets.find((s) => s.name === 'OT รายเดือนแยกไลน์')!;
+    expect(sheet.rows[1]).toEqual(['U-Line', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'รวม']);
+    expect(sheet.rows.at(-1)!.at(-1)).toBe(11.8);
   });
 });

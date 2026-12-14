@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useReportData, type ReportData } from '../data/useReportData';
 import { datesIn, monthsIn } from '../calc/period';
-import { otByPerson, otItems, otSum, type OtItem } from '../calc/ot';
+import { otByPerson, otItems, otSum, round1, type OtItem } from '../calc/ot';
 import type { Period } from '../types';
 import { FilterBar } from '../ui/FilterBar';
 import { usePeriod } from '../ui/usePeriod';
@@ -9,6 +9,7 @@ import { fmtDate, fmtMonth, fmtNum, MONTHS } from '../ui/format';
 import { ExportButtons } from '../ui/ExportButtons';
 import { workerLabel } from '../ui/labels';
 import type { SheetSpec } from '../export/excel';
+import { C, ExcelChart, yearOf, type Point } from '../ui/ExcelCharts';
 
 const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const dow = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
@@ -18,7 +19,12 @@ const hrs = (v: number | null) => (v === null ? '' : fmtNum(v, 1));
 export function ReportOt() {
   const [period, setPeriod] = usePeriod();
   const { data, error } = useReportData(period);
-  const r = useMemo(() => (data ? buildOtReport(data, period) : null), [data, period]);
+  const year = yearOf(period);
+  const yearData = useReportData({ kind: 'year', year });
+  const [lineId, setLineId] = useState('');
+  const monthly = useMemo(() => (yearData.data ? otMonthByLine(yearData.data, year) : null), [yearData.data, year]);
+  const r = useMemo(() => (data ? buildOtReport(data, period, monthly ?? undefined) : null), [data, period, monthly]);
+  const lineName = monthly?.lines.find((l) => l.id === lineId)?.code;
   return (
     <section>
       <div className="page-head"><h1>OT</h1><span className="muted">ชั่วโมงทำงานล่วงเวลา (ชม.) จากหน้าข้อมูลรายวัน</span></div>
@@ -29,6 +35,22 @@ export function ReportOt() {
       {!data && !error && <p className="empty">กำลังโหลด…</p>}
       {r && (
         <div id="report-ot">
+          {monthly && (
+            <>
+              <div className="toolbar ot-line-pick" style={{ marginTop: 4 }}>
+                <label>U-Line <select aria-label="เลือก U-Line ของกราฟ OT รายเดือน" value={lineName ? lineId : ''} onChange={(e) => setLineId(e.target.value)}>
+                  <option value="">ทุกไลน์รวม</option>
+                  {monthly.lines.map((l) => <option key={l.id} value={l.id}>{l.code}</option>)}
+                </select></label>
+                <span className="hint">กราฟแสดง Jan–Dec ของปี {year} · รายการไลน์แสดงเฉพาะไลน์ที่มี OT ในปีนี้</span>
+              </div>
+              <div className="charts single">
+                <ExcelChart title={`OT รายเดือน ${year} · ${lineName ?? 'ทุกไลน์รวม'}`} sub="ชั่วโมง" height={300}
+                  data={otMonthSeries(monthly, lineName ? lineId : '')}
+                  bars={[{ key: 'ot', name: 'OT (ชม.)', color: C.per, digits: 1 }]} />
+              </div>
+            </>
+          )}
           <div className="section-row" style={{ marginTop: 8 }}>
             <h2 className="section-title">สรุป OT รายคน <small>{r.title}</small></h2>
             <span className="muted">OT รวม <b>{fmtNum(r.total, 1)}</b> ชม. · {r.people.length} คน</span>
@@ -106,7 +128,7 @@ export interface OtReport {
  * The OT report: a total per person for the period, and a table of days (months in a
  * year view) × lines. Names always come from Settings; records keep only worker ids.
  */
-export function buildOtReport(d: ReportData, p: Period): OtReport {
+export function buildOtReport(d: ReportData, p: Period, monthly?: OtMonthly): OtReport {
   const items = otItems(d.perOt ?? []);
   const name = (id: string) => workerLabel(d.workers, id);
   const lineCode = (id: string) => d.lines.find((l) => l.id === id)?.code ?? id;
@@ -156,6 +178,36 @@ export function buildOtReport(d: ReportData, p: Period): OtReport {
       ...[...items].sort((a, b) => a.date.localeCompare(b.date) || order(a.lineId) - order(b.lineId))
         .map((it) => [fmtDate(it.date), lineCode(it.lineId), name(it.workerId), it.hours]),
     ] },
+    ...(monthly ? [{ name: 'OT รายเดือนแยกไลน์', rows: [
+      [`OT รายเดือนแยกตาม U-Line ปี ${monthly.year} (ชม.)`], ['U-Line', ...MONTHS, 'รวม'],
+      ...monthly.lines.map((l) => [l.code, ...monthly.byLine[l.id], round1(monthly.byLine[l.id].reduce<number>((a, v) => a + (v ?? 0), 0))]),
+      ['ทุกไลน์รวม', ...monthly.all, round1(monthly.all.reduce<number>((a, v) => a + (v ?? 0), 0))],
+    ] }] : []),
   ];
   return { title, byMonth, total, dayCount, people, lines, rows, lineTotals, sheets };
+}
+
+export interface OtMonthly {
+  year: number;
+  /** Lines with OT in the year, in the Settings order. */
+  lines: { id: string; code: string }[];
+  /** Hours per month (Jan–Dec) for each line; null = no OT that month. */
+  byLine: Record<string, (number | null)[]>;
+  all: (number | null)[];
+}
+
+/** OT hours per month of the year, for every line with OT and for all lines together. */
+export function otMonthByLine(d: ReportData, year: number): OtMonthly {
+  const items = otItems(d.perOt ?? []).filter((it) => it.date.startsWith(String(year)));
+  const months = monthsIn({ kind: 'year', year });
+  const lines = d.lines.filter((l) => items.some((it) => it.lineId === l.id)).map((l) => ({ id: l.id, code: l.code }));
+  for (const id of new Set(items.map((it) => it.lineId))) if (!lines.some((l) => l.id === id)) lines.push({ id, code: id });
+  const byLine = Object.fromEntries(lines.map((l) => [l.id, months.map((m) => otSum(items, (it) => it.lineId === l.id && it.date.startsWith(m)))]));
+  return { year, lines, byLine, all: months.map((m) => otSum(items, (it) => it.date.startsWith(m))) };
+}
+
+/** Chart points Jan–Dec for one line ('' = all lines together). */
+export function otMonthSeries(m: OtMonthly, lineId: string): Point[] {
+  const vals = lineId ? m.byLine[lineId] ?? m.all.map(() => null) : m.all;
+  return MONTHS.map((name, i) => ({ name, month: `${m.year}-${String(i + 1).padStart(2, '0')}`, ot: vals[i] }));
 }
